@@ -5,6 +5,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/actions/auth-actions";
 import { canChangeLeaveDateFiled, hasAnyRole, hasRole, isCompositeDeptAdminHead, isDeptHead, isDeptScoped } from "@/lib/auth-helpers";
 import { manilaToday } from "@/lib/format-date";
+import {
+  getDepartmentHeadEmployeeIds,
+  isLeaveFilingDeptAdmin,
+} from "@/lib/department-heads";
 import { dateFiledError } from "@/lib/leave-date-filed";
 import type { RoleInput } from "@/lib/auth-helpers";
 import {
@@ -662,6 +666,24 @@ async function leaveFilerError(
     }
     if (target.employment_type !== "plantilla") {
       return "Department Admins can only file leave for plantilla employees";
+    }
+  }
+
+  // Department Admins (plain or composite Admin + Head) may not file leave for
+  // a department head, as assigned on /admin/departments. Their own record is
+  // exempt so a composite Admin + Head can still file for themselves.
+  if (isLeaveFilingDeptAdmin(user.roles)) {
+    const headIds = await getDepartmentHeadEmployeeIds(supabase);
+    if (headIds.has(employeeId)) {
+      const { data: self } = await supabase
+        .schema("hris")
+        .from("employees")
+        .select("id")
+        .eq("user_profile_id", user.id)
+        .maybeSingle();
+      if (self?.id !== employeeId) {
+        return "Department Admins cannot file leave for department heads";
+      }
     }
   }
   return null;

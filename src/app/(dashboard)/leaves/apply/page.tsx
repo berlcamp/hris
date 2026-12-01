@@ -5,6 +5,10 @@ import { getLeaveTypes } from "@/lib/actions/leave-actions";
 import { LeaveApplicationForm } from "@/components/leaves/leave-application-form";
 import { canChangeLeaveDateFiled, isCompositeDeptAdminHead, isDeptHead } from "@/lib/auth-helpers";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  getDepartmentHeadEmployeeIds,
+  isLeaveFilingDeptAdmin,
+} from "@/lib/department-heads";
 
 export default async function LeaveApplyPage() {
   const user = await getCurrentUser();
@@ -52,9 +56,28 @@ export default async function LeaveApplyPage() {
   // The composite dept_admin+head role takes the dept_head treatment (no plantilla restriction).
   const restrictToPlantilla =
     user.role === "department_admin" && !isDeptHead(user.role);
+  // Department Admins (plain or composite) may not file for department heads
+  // (/admin/departments), except a composite Admin + Head filing for themselves.
+  let blockedHeadIds = new Set<string>();
+  if (isLeaveFilingDeptAdmin(user.roles)) {
+    const supabase = createAdminClient();
+    const [headIds, { data: self }] = await Promise.all([
+      getDepartmentHeadEmployeeIds(supabase),
+      supabase
+        .schema("hris")
+        .from("employees")
+        .select("id")
+        .eq("user_profile_id", user.id)
+        .maybeSingle(),
+    ]);
+    if (self?.id) headIds.delete(self.id);
+    blockedHeadIds = headIds;
+  }
+
   const formEmployees = (employees ?? [])
     .filter((e) => e.status === "active")
-    .filter((e) => (restrictToPlantilla ? e.employment_type === "plantilla" : true));
+    .filter((e) => (restrictToPlantilla ? e.employment_type === "plantilla" : true))
+    .filter((e) => !blockedHeadIds.has(e.id));
 
   return (
     <div className="max-w-2xl space-y-6">
