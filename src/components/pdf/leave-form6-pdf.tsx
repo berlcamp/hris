@@ -348,7 +348,6 @@ export function LeaveForm6Pdf({
   const outPatientSpec = isOutPatient
     ? (detailsOfLeave ?? "").replace(/^Out Patient:?\s*/i, "")
     : "";
-  const selSpec = isCode("SEL") ? detailsOfLeave ?? "" : "";
 
   const inclusiveDates = isMonetization
     ? "Not applicable (monetization)"
@@ -537,13 +536,15 @@ export function LeaveForm6Pdf({
                   main="Rehabilitation Privilege"
                   cite="(Sec. 55, Rule XVI, Omnibus Rules Implementing E.O. No. 292)"
                 />
+                {/* No leave type maps to Special Leave Benefits for Women. */}
                 <CheckLine
-                  checked={isCode("SEL")}
+                  checked={false}
                   main="Special Leave Benefits for Women"
                   cite="(RA No. 9710 / CSC MC No. 25, s. 2010)"
                 />
                 <CheckLine
-                  checked={isCode("CL")}
+                  // SEL is "Special Emergency Leave" in hris.leave_types; CL is "Calamity Leave".
+                  checked={isCode("SEL") || isCode("CL")}
                   main="Special Emergency (Calamity) Leave"
                   cite="(CSC MC No. 2, s. 2012, as amended)"
                 />
@@ -612,7 +613,7 @@ export function LeaveForm6Pdf({
               <Text style={{ fontSize: 8.5, marginTop: 1 }}>
                 (Specify Illness){" "}
                 <Text style={{ borderBottom: HAIR }}>
-                  {selSpec || "                                                              "}
+                  {"                                                              "}
                 </Text>
               </Text>
 
