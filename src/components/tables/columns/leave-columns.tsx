@@ -10,7 +10,11 @@ import { formatManilaLongDate } from "@/lib/format-date";
 import { leaveFiledOn } from "@/lib/leave-date-filed";
 import { AlertTriangle, Eye } from "lucide-react";
 import type { LeaveApplicationWithRelations } from "@/lib/actions/leave-actions";
-import { leaveDisplayName } from "@/lib/leave-monetization";
+import {
+  MONETIZATION_FILTER_VALUE,
+  isMonetizationType,
+  leaveDisplayName,
+} from "@/lib/leave-monetization";
 
 const statusVariant: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
   pending: "secondary",
@@ -94,7 +98,13 @@ export const leaveColumns: ColumnDef<LeaveApplicationWithRelations>[] = [
         </div>
       ) : <span className="text-muted-foreground">—</span>;
     },
-    filterFn: (row, id, value) => value.includes(row.original.leave_types?.code ?? ""),
+    // A monetization row is shown as "Monetization", not as the VL/SL it is
+    // charged to, so it filters under its own MONETIZATION option and not the
+    // underlying leave type's code.
+    filterFn: (row, id, value) =>
+      isMonetizationType(row.original.monetization_type)
+        ? value.includes(MONETIZATION_FILTER_VALUE)
+        : value.includes(row.original.leave_types?.code ?? ""),
   },
   {
     id: "date_range",

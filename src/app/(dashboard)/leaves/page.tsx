@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/tables/data-table";
 import { leaveColumns } from "@/components/tables/columns/leave-columns";
+import { MONETIZATION_FILTER_VALUE } from "@/lib/leave-monetization";
 import { getLeaveApplications } from "@/lib/actions/leave-actions";
 import { getCurrentUser } from "@/lib/actions/auth-actions";
 import { getDepartments } from "@/lib/actions/user-actions";
@@ -87,6 +88,7 @@ export default async function LeavesPage() {
               { label: "Special Privilege", value: "SPL" },
               { label: "Forced Leave", value: "FL" },
               { label: "Wellness Leave", value: "WL" },
+              { label: "Monetization", value: MONETIZATION_FILTER_VALUE },
             ],
           },
         ]}

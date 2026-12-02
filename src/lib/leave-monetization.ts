@@ -145,6 +145,9 @@ export function paidDaysOf(app: {
 }
 
 /** Leave type name, or the monetization label for a monetization. */
+/** Leave Management "Leave Type" filter value for monetization rows — not a real leave_types code. */
+export const MONETIZATION_FILTER_VALUE = "MONETIZATION";
+
 export function leaveDisplayName(
   typeName: string | null | undefined,
   monetizationType: string | null | undefined,
