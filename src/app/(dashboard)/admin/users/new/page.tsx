@@ -1,7 +1,14 @@
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/actions/auth-actions";
+import { hasRole } from "@/lib/auth-helpers";
 import { UserForm } from "@/components/forms/user-form";
 import { getDepartments } from "@/lib/actions/user-actions";
 
 export default async function NewUserPage() {
+  const currentUser = await getCurrentUser();
+  if (!currentUser) redirect("/login");
+  if (!hasRole(currentUser.roles, "super_admin")) redirect("/dashboard");
+
   const departments = await getDepartments();
 
   return (

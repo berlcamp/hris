@@ -1,3 +1,6 @@
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/actions/auth-actions";
+import { hasRole } from "@/lib/auth-helpers";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,6 +9,10 @@ import { userColumns } from "@/components/tables/columns/user-columns";
 import { getUsers } from "@/lib/actions/user-actions";
 
 export default async function UsersPage() {
+  const currentUser = await getCurrentUser();
+  if (!currentUser) redirect("/login");
+  if (!hasRole(currentUser.roles, "super_admin")) redirect("/dashboard");
+
   const users = await getUsers();
 
   return (

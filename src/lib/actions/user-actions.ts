@@ -2,7 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { ROLE_PRECEDENCE, hasAnyRole, isDeptAdmin } from "@/lib/auth-helpers";
+import { getCurrentUser } from "@/lib/actions/auth-actions";
+import {
+  ROLE_PRECEDENCE,
+  hasAnyRole,
+  hasRole,
+  isDeptAdmin,
+} from "@/lib/auth-helpers";
 import type { UserRole } from "@/lib/types";
 
 export interface CreateUserInput {
@@ -81,7 +87,17 @@ export interface UpdateUserInput extends CreateUserInput {
   id: string;
 }
 
+// User Management is super_admin-only (sidebar + pages). Server actions are
+// reachable by POST from any signed-in session regardless of what the UI
+// shows, so every user-account read/write below re-checks the role here —
+// otherwise any account could list users or grant itself a wider role.
+async function isSuperAdmin(): Promise<boolean> {
+  const user = await getCurrentUser();
+  return !!user && hasRole(user.roles, "super_admin");
+}
+
 export async function getUsers() {
+  if (!(await isSuperAdmin())) throw new Error("Unauthorized");
   const supabase = createAdminClient();
 
   const { data, error } = await supabase
@@ -95,6 +111,7 @@ export async function getUsers() {
 }
 
 export async function getUserById(id: string) {
+  if (!(await isSuperAdmin())) throw new Error("Unauthorized");
   const supabase = createAdminClient();
 
   const { data, error } = await supabase
@@ -122,6 +139,7 @@ export async function getDepartments() {
 }
 
 export async function createUser(input: CreateUserInput) {
+  if (!(await isSuperAdmin())) return { error: "Unauthorized" };
   const roles = normalizeRoleSelection(input.roles);
   if (!roles) return { error: "Select at least one role." };
   if (roles.includes("super_admin")) {
@@ -160,6 +178,7 @@ export async function createUser(input: CreateUserInput) {
 }
 
 export async function updateUser(input: UpdateUserInput) {
+  if (!(await isSuperAdmin())) return { error: "Unauthorized" };
   const roles = normalizeRoleSelection(input.roles);
   if (!roles) return { error: "Select at least one role." };
   if (roles.includes("super_admin")) {
@@ -210,6 +229,7 @@ export async function updateUser(input: UpdateUserInput) {
 }
 
 export async function deactivateUser(id: string) {
+  if (!(await isSuperAdmin())) return { error: "Unauthorized" };
   const supabase = createAdminClient();
 
   // Prevent deactivating the super admin

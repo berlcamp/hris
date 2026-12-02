@@ -1,4 +1,6 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/actions/auth-actions";
+import { hasRole } from "@/lib/auth-helpers";
 import { UserForm } from "@/components/forms/user-form";
 import { getUserById, getDepartments } from "@/lib/actions/user-actions";
 import type { UserFormValues } from "@/lib/validations/user-schema";
@@ -8,6 +10,10 @@ export default async function EditUserPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const currentUser = await getCurrentUser();
+  if (!currentUser) redirect("/login");
+  if (!hasRole(currentUser.roles, "super_admin")) redirect("/dashboard");
+
   const { id } = await params;
 
   const [user, departments] = await Promise.all([
