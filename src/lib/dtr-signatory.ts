@@ -14,8 +14,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 //   4. else employee is a department head               -> City Administrator
 //   5. else                                             -> that department's head
 //
-// The City Mayor and City Administrator names come from env so they can be
-// updated without a code change.
+// The City Mayor name is fixed here; the City Administrator name comes from env.
 
 export interface DtrSignatory {
   /** Printed name above the signature line (already upper-cased). */
@@ -39,7 +38,7 @@ export interface SignatoryInput {
   detailedDept: SignatoryDepartment | null;
 }
 
-const CITY_MAYOR = process.env.NEXT_PUBLIC_CITY_MAYOR ?? "";
+const CITY_MAYOR = "SIMPLICIA O. NERI";
 const CITY_ADMINISTRATOR = process.env.NEXT_PUBLIC_CITY_ADMINISTRATOR ?? "";
 
 function effectiveDept(e: SignatoryInput): SignatoryDepartment | null {
