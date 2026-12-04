@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download } from "lucide-react";
 
@@ -83,8 +84,32 @@ export function LeaveBalancesReportClient({
   report: LeaveBalanceReport;
 }) {
   const router = useRouter();
-  const { year, columns, rows } = report;
+  const { year, columns } = report;
   const cols = displayColumns(columns);
+
+  const ALL = "__all__";
+  const [department, setDepartment] = useState(ALL);
+  const departments = useMemo(
+    () =>
+      Array.from(new Set(report.rows.map((r) => r.department))).sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    [report.rows],
+  );
+  const departmentItems = useMemo(
+    () => [
+      { value: ALL, label: "All departments" },
+      ...departments.map((d) => ({ value: d, label: d })),
+    ],
+    [departments],
+  );
+  const rows = useMemo(
+    () =>
+      department === ALL
+        ? report.rows
+        : report.rows.filter((r) => r.department === department),
+    [report.rows, department],
+  );
 
   const currentYear = new Date().getFullYear();
   const yearOptions = Array.from({ length: 6 }, (_, i) => currentYear - i);
@@ -107,7 +132,11 @@ export function LeaveBalancesReportClient({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `leave-balances-${year}.csv`;
+    const deptSlug =
+      department === ALL
+        ? ""
+        : `-${department.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+    a.download = `leave-balances-${year}${deptSlug}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -115,6 +144,7 @@ export function LeaveBalancesReportClient({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <label className="text-xs font-medium text-muted-foreground">Year</label>
           <Select
@@ -132,6 +162,28 @@ export function LeaveBalancesReportClient({
               ))}
             </SelectContent>
           </Select>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-muted-foreground">Department</label>
+          <Select
+            items={departmentItems}
+            value={department}
+            onValueChange={(v) => v && setDepartment(v)}
+          >
+            <SelectTrigger className="w-72">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All departments</SelectItem>
+              {departments.map((d) => (
+                <SelectItem key={d} value={d}>
+                  {d}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         </div>
 
         <Button
@@ -167,7 +219,8 @@ export function LeaveBalancesReportClient({
                     colSpan={3 + cols.length}
                     className="py-10 text-center text-muted-foreground"
                   >
-                    No active plantilla employees found for {year}.
+                    No active plantilla employees found for {year}
+                    {department === ALL ? "" : ` in ${department}`}.
                   </TableCell>
                 </TableRow>
               ) : (
