@@ -41,6 +41,8 @@ import {
 import type { EmployeeWithRelations } from "@/lib/actions/employee-actions";
 import type { LeaveTypeRow, LeaveCreditRow } from "@/lib/actions/leave-actions";
 import { chargedToCode, insufficientCreditsError, paidLeaveCapacity } from "@/lib/leave-charging";
+import { creditYearFor, crossYearLeaveError, isProjectedYear, leaveYearOf, leaveYears } from "@/lib/leave-year";
+import { manilaToday } from "@/lib/format-date";
 import { getEffectivePosition } from "@/lib/employee-position";
 
 interface LeaveApplicationFormProps {
@@ -118,20 +120,6 @@ export function LeaveApplicationForm({
   }, [mode, selectedEmpId, dateFiledStr]);
   const monetizationError = monetizationDraftError(monetization, monetizationCtx);
 
-  useEffect(() => {
-    if (!selectedEmpId) {
-      setCredits([]);
-      return;
-    }
-    const fetchCredits = async () => {
-      const year = new Date().getFullYear();
-      const { getEmployeeLeaveCredits } = await import("@/lib/actions/leave-actions");
-      const data = await getEmployeeLeaveCredits(selectedEmpId, year);
-      setCredits(data);
-    };
-    fetchCredits();
-  }, [selectedEmpId]);
-
   // Sorted dates and derived values
   const sortedDates = useMemo(
     () => [...selectedDates].sort((a, b) => a.getTime() - b.getTime()),
@@ -141,6 +129,36 @@ export function LeaveApplicationForm({
   const startDate = sortedDates.length > 0 ? format(sortedDates[0], "yyyy-MM-dd") : "";
   const endDate = sortedDates.length > 0 ? format(sortedDates[sortedDates.length - 1], "yyyy-MM-dd") : "";
   const leaveDateStrings = sortedDates.map((d) => format(d, "yyyy-MM-dd"));
+
+  // Credits are kept per year and a leave is charged to its start date's year,
+  // so show the balances of that year. Next year's are projected until Jan 1.
+  const today = manilaToday();
+  const creditYear = creditYearFor(leaveDateStrings, today);
+  const creditsProjected = isProjectedYear(creditYear, today);
+  // A leave may not run into another year: one application per year.
+  const yearError = crossYearLeaveError(leaveDateStrings);
+  const selectedYears = leaveYears(leaveDateStrings);
+  const keepOnlyYear = (year: number) => {
+    setSelectedDates((prev) => prev.filter((d) => leaveYearOf(format(d, "yyyy-MM-dd")) === year));
+    setRangeStart(null);
+  };
+
+  useEffect(() => {
+    if (!selectedEmpId) {
+      setCredits([]);
+      return;
+    }
+    let cancelled = false;
+    const fetchCredits = async () => {
+      const { getEmployeeLeaveCredits } = await import("@/lib/actions/leave-actions");
+      const data = await getEmployeeLeaveCredits(selectedEmpId, creditYear);
+      if (!cancelled) setCredits(data);
+    };
+    fetchCredits();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEmpId, creditYear]);
 
   const selectedCredit = useMemo(() => {
     if (!selectedLeaveTypeId) return null;
@@ -230,6 +248,10 @@ export function LeaveApplicationForm({
     }
     if (!selectedEmpId || !selectedLeaveTypeId || workingDays <= 0) {
       toast.error("Please fill in all required fields.");
+      return;
+    }
+    if (yearError) {
+      toast.error(yearError);
       return;
     }
     if (creditsError) {
@@ -444,9 +466,17 @@ export function LeaveApplicationForm({
                     );
                   })}
                 </div>
+                {creditsProjected && selectedEmpId && (
+                  <p className="text-xs text-blue-700 dark:text-blue-400 mt-2 px-2">
+                    Projected {creditYear} balances: the {creditYear - 1} VL/SL balance that will
+                    carry over, plus the yearly credits. They become final when {creditYear} credits
+                    are set up on January 1; paid days are re-checked when the leave is approved.
+                  </p>
+                )}
                 {selectedCredit && (
                   <p className="text-xs text-muted-foreground mt-2 px-2">
-                    Credit balance: <span className="font-semibold">{availableBalance}</span> day(s)
+                    {creditsProjected ? `Projected ${creditYear} balance` : `${creditYear} credit balance`}:{" "}
+                    <span className="font-semibold">{availableBalance}</span> day(s)
                     (Total: {Number(selectedCredit.total_credits)}, Used: {Number(selectedCredit.used_credits)})
                     {selectedChargedCode && (
                       <>
@@ -596,7 +626,7 @@ export function LeaveApplicationForm({
                       <Badge variant="secondary">
                         {workingDays} day(s)
                       </Badge>
-                      {creditsError ? (
+                      {yearError ? null : creditsError ? (
                         <span className="text-xs text-destructive">{creditsError}</span>
                       ) : insufficientCredits && (
                         <span className="text-xs text-amber-600 dark:text-amber-500">
@@ -604,6 +634,25 @@ export function LeaveApplicationForm({
                         </span>
                       )}
                     </div>
+                    {yearError && (
+                      <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+                        <p>{yearError}</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {selectedYears.map((y) => (
+                            <Button
+                              key={y}
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              onClick={() => keepOnlyYear(y)}
+                            >
+                              Keep only the {y} dates
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     {sortedDates.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5 max-h-[220px] overflow-y-auto">
                         {sortedDates.length <= 30 ? (
@@ -694,7 +743,7 @@ export function LeaveApplicationForm({
                 !selectedEmpId ||
                 (mode === "monetization"
                   ? !!monetizationError
-                  : !selectedLeaveTypeId || workingDays <= 0 || !!creditsError)
+                  : !selectedLeaveTypeId || workingDays <= 0 || !!creditsError || !!yearError)
               }
             >
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

@@ -1,0 +1,72 @@
+// Which year's credits a leave draws on, and when that balance is projected.
+//
+// Run: npm run test:dtr
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  canProjectYear,
+  creditYearFor,
+  crossYearLeaveError,
+  datesInYear,
+  isProjectedYear,
+  leaveYearOf,
+  leaveYears,
+} from "../../src/lib/leave-year.ts";
+
+test("year is read from the date text, not shifted by a timezone", () => {
+  assert.equal(leaveYearOf("2027-01-01"), 2027);
+  assert.equal(leaveYearOf("2026-12-31"), 2026);
+});
+
+test("leaveYears is distinct and ascending", () => {
+  assert.deepEqual(leaveYears(["2027-01-04", "2026-12-29", "2027-01-05"]), [2026, 2027]);
+  assert.deepEqual(leaveYears([]), []);
+});
+
+test("credit year is the first date's year, else today's year", () => {
+  assert.equal(creditYearFor(["2027-01-04", "2027-01-02"], "2026-12-09"), 2027);
+  assert.equal(creditYearFor([], "2026-12-09"), 2026);
+});
+
+test("next year is projected until Jan 1; this year and past years are not", () => {
+  assert.equal(isProjectedYear(2027, "2026-12-31"), true);
+  assert.equal(isProjectedYear(2027, "2027-01-01"), false);
+  assert.equal(isProjectedYear(2026, "2026-12-09"), false);
+  assert.equal(isProjectedYear(2025, "2026-12-09"), false);
+});
+
+test("only next year can be projected", () => {
+  assert.equal(canProjectYear(2027, "2026-12-09"), true);
+  assert.equal(canProjectYear(2028, "2026-12-09"), false);
+  assert.equal(canProjectYear(2026, "2026-12-09"), false);
+});
+
+test("a leave within one year is fine", () => {
+  assert.equal(crossYearLeaveError(["2027-01-04", "2027-01-05"]), null);
+  assert.equal(crossYearLeaveError(["2026-12-29"]), null);
+  assert.equal(crossYearLeaveError([]), null);
+});
+
+test("a leave spanning two years asks for a separate application", () => {
+  const msg = crossYearLeaveError(["2027-01-04", "2026-12-29", "2026-12-30", "2027-01-05"]);
+  assert.ok(msg);
+  assert.match(msg, /2 day\(s\) in 2026 \(Dec 29 – Dec 30\)/);
+  assert.match(msg, /2 day\(s\) in 2027 \(Jan 4 – Jan 5\)/);
+  assert.match(msg, /cannot cross into 2027/);
+  assert.match(msg, /File the 2026 dates here/);
+  assert.match(msg, /separate leave application for the 2027 dates/);
+});
+
+test("a single day per year is labelled without a range", () => {
+  const msg = crossYearLeaveError(["2026-12-31", "2027-01-04"]);
+  assert.match(msg!, /1 day\(s\) in 2026 \(Dec 31\)/);
+  assert.match(msg!, /1 day\(s\) in 2027 \(Jan 4\)/);
+});
+
+test("datesInYear keeps one year's dates, sorted", () => {
+  assert.deepEqual(
+    datesInYear(["2027-01-05", "2026-12-29", "2027-01-04"], 2027),
+    ["2027-01-04", "2027-01-05"],
+  );
+});

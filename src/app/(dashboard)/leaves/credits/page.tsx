@@ -4,7 +4,11 @@ import { getCurrentUser } from "@/lib/actions/auth-actions";
 import {
   getLeaveCreditsForYear,
   getLeaveTypes,
+  getPreProvisionLeaveReview,
 } from "@/lib/actions/leave-actions";
+import { PreProvisionLeaveReview } from "@/components/leaves/pre-provision-leave-review";
+import { leaveYearOf } from "@/lib/leave-year";
+import { manilaToday } from "@/lib/format-date";
 import { MonthlyAccrualDialog } from "@/components/leaves/monthly-accrual-dialog";
 import { ProvisionButton } from "@/components/leaves/provision-button";
 import { FlagAllVlSlButton } from "@/components/leaves/flag-all-vl-sl-button";
@@ -19,12 +23,13 @@ export default async function LeaveCreditsPage() {
     redirect("/dashboard");
   }
 
-  const currentYear = new Date().getFullYear();
+  const currentYear = leaveYearOf(manilaToday());
   const isAdmin = hasRole(user.roles, "super_admin");
 
-  const [credits, leaveTypes] = await Promise.all([
+  const [credits, leaveTypes, preProvisionRows] = await Promise.all([
     getLeaveCreditsForYear(currentYear),
     getLeaveTypes(),
+    getPreProvisionLeaveReview(currentYear),
   ]);
 
   const vlId = leaveTypes.find((lt) => lt.code === "VL")?.id;
@@ -84,6 +89,8 @@ export default async function LeaveCreditsPage() {
           </div>
         )}
       </div>
+
+      <PreProvisionLeaveReview year={currentYear} rows={preProvisionRows} />
 
       <LeaveCreditsTable
         rows={rows}

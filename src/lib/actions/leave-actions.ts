@@ -22,7 +22,8 @@ import {
   recomputeLeaveCreditTotal,
 } from "@/lib/leave-credits-helpers";
 import { formatEmployeeDisplayName } from "@/lib/employee-name-match";
-import { chargedToCode, insufficientCreditsError, paidLeaveCapacity } from "@/lib/leave-charging";
+import { chargedToCode, insufficientCreditsError, paidLeaveCapacity, requiresFullCredits } from "@/lib/leave-charging";
+import { canProjectYear, crossYearLeaveError, isProjectedYear, leaveYearOf } from "@/lib/leave-year";
 import {
   MONETIZATION_DETAILS,
   isMonetizationType,
@@ -62,6 +63,11 @@ export interface LeaveCreditRow {
   used_credits: number;
   balance: number;
   leave_types: { code: string; name: string } | null;
+  /**
+   * True when the year's credits do not exist yet (next year, before Jan 1)
+   * and these figures are hris.projected_leave_balances().
+   */
+  projected?: boolean;
   employees: {
     first_name: string;
     last_name: string;
@@ -205,14 +211,66 @@ export async function getEmployeeLeaveCredits(employeeId: string, year: number) 
     if (!emp || emp.department_id !== user.departmentId) return [];
   }
 
-  const { data, error } = await supabase
-    .schema("hris")
-    .from("leave_credit_balances")
-    .select("*, leave_types(code, name)")
-    .eq("employee_id", employeeId)
-    .eq("year", year);
+  return loadYearBalances(supabase, employeeId, year);
+}
+
+/**
+ * An employee's balances for `year`, one row per leave type.
+ *
+ * Next year's credits only exist once provision_year() runs on Jan 1 (Manila);
+ * until then they are projected (migration 114) so a leave can be filed in
+ * December for January. Any later year has no credits at all.
+ */
+async function loadYearBalances(
+  supabase: ReturnType<typeof createAdminClient>,
+  employeeId: string,
+  year: number,
+): Promise<LeaveCreditRow[]> {
+  const today = manilaToday();
+  if (!isProjectedYear(year, today)) {
+    const { data, error } = await supabase
+      .schema("hris")
+      .from("leave_credit_balances")
+      .select("*, leave_types(code, name)")
+      .eq("employee_id", employeeId)
+      .eq("year", year);
+    if (error) throw error;
+    return data as LeaveCreditRow[];
+  }
+  if (!canProjectYear(year, today)) return [];
+
+  const [{ data, error }, { data: types, error: typesError }] = await Promise.all([
+    supabase.schema("hris").rpc("projected_leave_balances", {
+      p_employee_id: employeeId,
+      p_year: year,
+    }),
+    supabase.schema("hris").from("leave_types").select("id, code, name"),
+  ]);
   if (error) throw error;
-  return data as LeaveCreditRow[];
+  if (typesError) throw typesError;
+  const typeById = new Map((types ?? []).map((t) => [t.id as string, t]));
+
+  type ProjectedRow = {
+    leave_type_id: string;
+    total_credits: number;
+    used_credits: number;
+    balance: number;
+  };
+  return ((data ?? []) as ProjectedRow[]).map((r) => {
+    const lt = typeById.get(r.leave_type_id);
+    return {
+      id: `projected-${r.leave_type_id}`,
+      employee_id: employeeId,
+      leave_type_id: r.leave_type_id,
+      year,
+      total_credits: Number(r.total_credits),
+      used_credits: Number(r.used_credits),
+      balance: Number(r.balance),
+      leave_types: lt ? { code: lt.code as string, name: lt.name as string } : null,
+      projected: true,
+      employees: null,
+    };
+  });
 }
 
 /**
@@ -247,17 +305,11 @@ async function getPaidLeaveCapacity(
   year: number,
   addBack = 0,
 ): Promise<number> {
-  const { data, error } = await supabase
-    .schema("hris")
-    .from("leave_credit_balances")
-    .select("leave_type_id, balance, leave_types(code)")
-    .eq("employee_id", employeeId)
-    .eq("year", year);
-  if (error) throw error;
+  const data = await loadYearBalances(supabase, employeeId, year);
 
   const byCode = new Map<string, number>();
   let code: string | null = null;
-  for (const row of data ?? []) {
+  for (const row of data) {
     const lt = Array.isArray(row.leave_types) ? row.leave_types[0] : row.leave_types;
     if (!lt?.code) continue;
     byCode.set(lt.code, Number(row.balance));
@@ -713,8 +765,17 @@ export async function createLeaveApplication(input: {
     if (dateError) return { error: dateError };
   }
 
+  // Credits are counted per year and a leave is charged to its start date's
+  // year, so a leave may not run into the next year: file one per year.
+  const yearError = crossYearLeaveError(
+    input.leave_dates && input.leave_dates.length > 0
+      ? input.leave_dates
+      : [input.start_date, input.end_date],
+  );
+  if (yearError) return { error: yearError };
+
   const supabase = createAdminClient();
-  const year = new Date(input.start_date).getFullYear();
+  const year = leaveYearOf(input.start_date);
 
   const filerError = await leaveFilerError(supabase, user, input.employee_id);
   if (filerError) return { error: filerError };
@@ -1206,6 +1267,91 @@ export async function cancelApprovedLeaveApplication(id: string, reason: string)
   return { success: true, message: "Approved leave cancelled and credits refunded" };
 }
 
+// ── Leaves approved against a projected balance ────────────────────
+//
+// A leave for next year filed and approved in December is split into paid
+// days and LWOP against hris.projected_leave_balances() (migration 114). The
+// real credits only exist from Jan 1 and can differ: the projection leaves out
+// December's accrual (posted Jan 1), and later December leaves or tardiness
+// deductions lower the carryover. Pending leaves are re-split when approved;
+// already-approved ones are listed here for Super Admin to re-check, since
+// changing them changes pay.
+
+export interface PreProvisionLeaveRow {
+  id: string;
+  employeeName: string;
+  leaveTypeCode: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  daysApplied: number;
+  daysWithPay: number;
+  /** Paid days the real balance supports now. */
+  supportedDaysWithPay: number;
+  /** SPL, FL, … cannot become leave without pay: HR must review by hand. */
+  needsManualReview: boolean;
+}
+
+export async function getPreProvisionLeaveReview(
+  year: number,
+): Promise<PreProvisionLeaveRow[]> {
+  const user = await getCurrentUser();
+  if (!user || !hasRole(user.roles, "super_admin")) return [];
+  // The year's real credits must exist to compare against.
+  if (isProjectedYear(year, manilaToday())) return [];
+
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .schema("hris")
+    .from("leave_applications")
+    .select(
+      "id, employee_id, leave_type_id, start_date, end_date, days_applied, days_with_pay, hr_approved_at, employees(first_name, middle_name, last_name, suffix), leave_types(code, name)",
+    )
+    .eq("status", "approved")
+    .is("monetization_type", null)
+    .gte("start_date", `${year}-01-01`)
+    .lte("start_date", `${year}-12-31`)
+    // Approved before the year began in Manila, i.e. against a projection.
+    .lt("hr_approved_at", `${year}-01-01T00:00:00+08:00`)
+    .order("hr_approved_at", { ascending: true });
+  if (error) throw error;
+
+  type Named = { first_name: string; middle_name: string | null; last_name: string; suffix: string | null };
+  type TypeRel = { code: string; name: string };
+  const one = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? v[0] ?? null : v);
+
+  const rows: PreProvisionLeaveRow[] = [];
+  for (const app of data ?? []) {
+    const daysApplied = Number(app.days_applied);
+    const daysWithPay = Number(app.days_with_pay);
+    const capacity = await getPaidLeaveCapacity(
+      supabase,
+      app.employee_id,
+      app.leave_type_id,
+      year,
+      daysWithPay,
+    );
+    const supported = Math.min(daysApplied, capacity);
+    if (Math.abs(supported - daysWithPay) < 0.0005) continue;
+
+    const emp = one(app.employees as Named | Named[] | null);
+    const lt = one(app.leave_types as TypeRel | TypeRel[] | null);
+    rows.push({
+      id: app.id,
+      employeeName: emp ? formatEmployeeDisplayName(emp) : "—",
+      leaveTypeCode: lt?.code ?? "",
+      leaveTypeName: lt?.name ?? "",
+      startDate: app.start_date,
+      endDate: app.end_date,
+      daysApplied,
+      daysWithPay,
+      supportedDaysWithPay: supported,
+      needsManualReview: requiresFullCredits(lt?.code) && supported < daysApplied,
+    });
+  }
+  return rows;
+}
+
 // Super-admin-only override for an approved leave's paid-day split. Use case:
 // a leave was approved at a time when the employee had insufficient (or zero)
 // credits, so it was recorded as LWOP; credits were reconciled afterwards and
@@ -1258,7 +1404,7 @@ export async function overrideApprovedLeaveDaysWithPay(
   // Capacity check — the view subtracts this leave's current contribution from
   // balance, so we must add it back before deciding whether the new value
   // fits.
-  const year = new Date(app.start_date).getFullYear();
+  const year = leaveYearOf(String(app.start_date));
   const availableCapacity = await getPaidLeaveCapacity(
     supabase,
     app.employee_id,
@@ -1463,7 +1609,7 @@ export async function approveLeave(id: string) {
       // excludes pending leaves, so the lookup balance represents what's
       // available before this application gets approved. This corrects stale
       // values when credits were seeded/imported after the leave was filed.
-      const appYear = new Date(app.start_date).getFullYear();
+      const appYear = leaveYearOf(String(app.start_date));
       const availableBalance = await getPaidLeaveCapacity(
         supabase,
         app.employee_id,
