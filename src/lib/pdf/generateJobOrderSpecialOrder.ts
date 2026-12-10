@@ -15,6 +15,9 @@
  *   [ No. | NAMES | AREA ASSIGNED ]
  *   "For strict compliance."
  *
+ * The body sentence above is the standard wording; an order can carry its own,
+ * italics included (see job-order-special-order-body.ts).
+ *
  * Sibling of generateJobOrderMemo.ts, from which the page-fitting machinery
  * comes. Three things differ from the memorandum and are why this is its own
  * file rather than a third `memoType`:
@@ -48,11 +51,16 @@ import {
   fromPx,
   lineBox,
   wrapLines,
+  type WrapResult,
 } from "./print-geometry.ts";
 import {
   DEFAULT_JOB_ORDER_SIGNATORIES,
   type JobOrderSignatories,
 } from "../job-order-signatories.ts";
+import {
+  parseSpecialOrderBody,
+  type SpecialOrderBodySegment,
+} from "../job-order-special-order-body.ts";
 
 /** The two signatories a special order prints. */
 export type JobOrderSpecialOrderSignatories = Pick<
@@ -95,15 +103,38 @@ export interface GenerateJobOrderSpecialOrderPrintParams {
   soDate: string;
   /** Effectivity phrase interpolated into the body sentence, verbatim. */
   periodCovered: string | null;
+  /** The order's own body sentence; null or omitted prints the standard one. */
+  bodyText?: string | null;
   rows: JobOrderSpecialOrderPrintRow[];
   /** Omitted, the built-in defaults print (DEFAULT_JOB_ORDER_SIGNATORIES). */
   signatories?: JobOrderSpecialOrderSignatories;
 }
 
-/** The single body sentence as plain text — the geometry below measures it. */
-function bodyText(periodCovered: string | null): string {
-  const period = periodCovered ?? "";
-  return `In the exigency of public service and the importance / necessity of timely access and delivery of public services the ensuing named personnel are directed to render additional time services during Saturdays and Holidays only effective ${period}; thus:`;
+/** The body sentence as HTML: escaped text, with its italic runs in <i>. */
+function bodyHtml(segments: SpecialOrderBodySegment[]): string {
+  return segments
+    .map((s) => (s.italic ? `<i>${escapeHtml(s.text)}</i>` : escapeHtml(s.text)))
+    .join("");
+}
+
+/**
+ * Line count of the body sentence. The geometry only knows upright glyph
+ * widths and italics set slightly narrower, so a body with italics is called
+ * uncertain when a small change in width would change its line count.
+ */
+function wrapBody(segments: SpecialOrderBodySegment[]): WrapResult {
+  const text = segments.map((s) => s.text).join("");
+  const wrapAt = (scale: number) =>
+    wrapLines(text, CONTENT_WIDTH_PT * scale, 12, fromIn(0.5));
+  const wrap = wrapAt(1);
+  if (!segments.some((s) => s.italic)) return wrap;
+  return {
+    lines: wrap.lines,
+    tight:
+      wrap.tight ||
+      wrapAt(0.98).lines !== wrap.lines ||
+      wrapAt(1.05).lines !== wrap.lines,
+  };
 }
 
 function buildStyles(): string {
@@ -391,7 +422,7 @@ function rowHeightPt(row: JobOrderSpecialOrderPrintRow): {
 /** Letterhead through the body paragraph — everything above the table. */
 function headHeightPt(
   subject: string,
-  periodCovered: string | null,
+  body: SpecialOrderBodySegment[],
   hasOffice: boolean,
 ): { height: number; tight: boolean } {
   const letterhead =
@@ -412,12 +443,7 @@ function headHeightPt(
     fromPx(12);
 
   const xrule = lineBox(11) + fromPx(14);
-  const bodyWrap = wrapLines(
-    bodyText(periodCovered),
-    CONTENT_WIDTH_PT,
-    12,
-    fromIn(0.5),
-  );
+  const bodyWrap = wrapBody(body);
   // .body-text's 12px bottom margin collapses with the table's 6px top margin.
   const paragraph = lineBox(12) * bodyWrap.lines + fromPx(12);
 
@@ -450,7 +476,7 @@ function planTailHeightPt(
 ): number | null {
   const head = headHeightPt(
     params.subject,
-    params.periodCovered,
+    parseSpecialOrderBody(params.bodyText, params.periodCovered),
     Boolean(
       (params.signatories ?? DEFAULT_JOB_ORDER_SIGNATORIES).city_administrator
         .office,
@@ -516,7 +542,7 @@ function sortForPrint(
 export function renderJobOrderSpecialOrder(
   params: GenerateJobOrderSpecialOrderPrintParams,
 ): string {
-  const { soNo, subject, soDate, periodCovered } = params;
+  const { soNo, subject, soDate, periodCovered, bodyText } = params;
   const rows = sortForPrint(params.rows);
   const signatories = params.signatories ?? DEFAULT_JOB_ORDER_SIGNATORIES;
   const mayor = signatories.city_mayor;
@@ -580,7 +606,7 @@ export function renderJobOrderSpecialOrder(
 
   <div class="xrule"><span>X</span><span class="dashes"></span><span>X</span></div>
 
-  <p class="body-text">${escapeHtml(bodyText(periodCovered))}</p>
+  <p class="body-text">${bodyHtml(parseSpecialOrderBody(bodyText, periodCovered))}</p>
 
   ${isSplit ? buildMembersTable(headRows, 0, true) : ""}
 

@@ -19,12 +19,22 @@ const optionalText = z
   .nullable()
   .transform((v) => (v == null || v === "" ? null : v));
 
-/** The three editable header fields, plus the body's effectivity phrase. */
+/** The body sentence. Blank clears to null, which prints the standard wording. */
+const bodyText = z
+  .string()
+  .trim()
+  .max(2000, "Keep the opening sentence under 2000 characters")
+  .optional()
+  .nullable()
+  .transform((v) => (v == null || v === "" ? null : v));
+
+/** The three editable header fields, plus the body sentence and its effectivity phrase. */
 export const jobOrderSpecialOrderMetadataSchema = z.object({
   subject: requiredText(500, "Subject is required"),
   so_date: isoDate,
   so_no: optionalText,
   period_covered: optionalText,
+  body_text: bodyText,
 });
 
 export type JobOrderSpecialOrderMetadataValues = z.infer<

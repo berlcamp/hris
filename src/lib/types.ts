@@ -642,6 +642,8 @@ export interface JobOrderSpecialOrder {
   so_date: string;
   /** Effectivity phrase interpolated into the body sentence, verbatim. */
   period_covered: string | null;
+  /** The order's own body sentence; null prints the standard wording. */
+  body_text: string | null;
   created_at: string;
   updated_at: string;
   /** Computed in the action, not stored. */

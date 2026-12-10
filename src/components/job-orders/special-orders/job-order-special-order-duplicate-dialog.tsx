@@ -23,6 +23,8 @@ import {
   type JobOrderSpecialOrderDuplicateValues,
 } from "@/lib/validations/job-order-special-order-schema";
 import { duplicateJobOrderSpecialOrder } from "@/lib/actions/job-order-special-order-actions";
+import { JobOrderSpecialOrderBodyField } from "./job-order-special-order-body-field";
+import { DEFAULT_SPECIAL_ORDER_BODY } from "@/lib/job-order-special-order-body";
 
 /** The fields the duplicate modal asks for. Everything else is cloned. */
 const blankDefaults: JobOrderSpecialOrderDuplicateValues = {
@@ -30,12 +32,14 @@ const blankDefaults: JobOrderSpecialOrderDuplicateValues = {
   so_date: "",
   so_no: null,
   period_covered: null,
+  body_text: DEFAULT_SPECIAL_ORDER_BODY,
 };
 
 export interface JobOrderSpecialOrderDuplicateSource {
   id: string;
   subject: string;
   period_covered: string | null;
+  body_text: string | null;
 }
 
 interface JobOrderSpecialOrderDuplicateDialogProps {
@@ -56,6 +60,8 @@ export function JobOrderSpecialOrderDuplicateDialog({
     register,
     handleSubmit,
     reset,
+    setValue,
+    watch,
     formState: { errors },
   } = useForm<JobOrderSpecialOrderDuplicateValues>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -63,7 +69,7 @@ export function JobOrderSpecialOrderDuplicateDialog({
     defaultValues: blankDefaults,
   });
 
-  // Subject and effectivity carry over as a starting point — most duplicates
+  // Subject, effectivity and body carry over as a starting point — most duplicates
   // are the same wording for a new period. The SO NUMBER and DATE deliberately
   // start blank: reusing either would produce two documents claiming to be the
   // same paper.
@@ -73,6 +79,7 @@ export function JobOrderSpecialOrderDuplicateDialog({
       ...blankDefaults,
       subject: source.subject,
       period_covered: source.period_covered,
+      body_text: source.body_text ?? DEFAULT_SPECIAL_ORDER_BODY,
     });
   }, [source, reset]);
 
@@ -99,7 +106,7 @@ export function JobOrderSpecialOrderDuplicateDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !loading && onOpenChange(o)}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="!max-w-2xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Duplicate special order</DialogTitle>
           <DialogDescription>
@@ -142,9 +149,23 @@ export function JobOrderSpecialOrderDuplicateDialog({
               {...register("period_covered")}
             />
             <p className="text-xs text-muted-foreground">
-              Printed word-for-word inside the order’s opening sentence.
+              Printed word-for-word wherever the sentence below says{" "}
+              <code>{"{effective}"}</code>.
             </p>
           </div>
+
+          <JobOrderSpecialOrderBodyField
+            id="dup_body_text"
+            value={watch("body_text") ?? ""}
+            onChange={(v) =>
+              setValue("body_text", v, {
+                shouldDirty: true,
+                shouldValidate: true,
+              })
+            }
+            effective={watch("period_covered")}
+            error={errors.body_text?.message}
+          />
 
           <div className="space-y-2">
             <Label htmlFor="dup_subject">Subject *</Label>

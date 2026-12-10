@@ -247,6 +247,7 @@ export async function createJobOrderSpecialOrder(
       subject: v.subject,
       so_date: v.so_date,
       period_covered: v.period_covered,
+      body_text: v.body_text,
       created_by: user!.id,
       updated_by: user!.id,
     })
@@ -323,6 +324,7 @@ export async function updateJobOrderSpecialOrder(
       subject: v.subject,
       so_date: v.so_date,
       period_covered: v.period_covered,
+      body_text: v.body_text,
       updated_by: user!.id,
     })
     .eq("id", id);
@@ -386,6 +388,7 @@ export async function duplicateJobOrderSpecialOrder(
       subject: v.subject,
       so_date: v.so_date,
       period_covered: v.period_covered,
+      body_text: v.body_text,
       created_by: user!.id,
       updated_by: user!.id,
     })

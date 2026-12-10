@@ -30,7 +30,7 @@ export const JOB_ORDER_SPECIAL_ORDER_MAX_PAGE_SIZE = 100;
 const PAGE_SIZE = 1000;
 
 export const SPECIAL_ORDER_SELECT = `
-  id, so_no, subject, so_date, period_covered, created_at, updated_at
+  id, so_no, subject, so_date, period_covered, body_text, created_at, updated_at
 `;
 
 export const SPECIAL_ORDER_MEMBER_SELECT = `

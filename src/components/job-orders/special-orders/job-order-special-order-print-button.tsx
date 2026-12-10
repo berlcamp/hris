@@ -28,6 +28,7 @@ export async function printJobOrderSpecialOrder(
     subject: specialOrder.subject,
     soDate: specialOrder.so_date,
     periodCovered: specialOrder.period_covered,
+    bodyText: specialOrder.body_text,
     rows: members.map((m) => ({
       full_name: m.full_name,
       area_assigned: m.area_assigned,

@@ -137,6 +137,33 @@ test("caller-supplied text is HTML-escaped, not interpolated raw", () => {
   assert.match(html, /DELA CRUZ, JUAN &lt;script&gt;/);
 });
 
+test("an order's own body sentence replaces the standard one, with italics", () => {
+  const html = renderJobOrderSpecialOrder({
+    soNo: "X",
+    subject: "S",
+    soDate: "2025-05-29",
+    periodCovered: "<i>$& 2026</i>",
+    bodyText:
+      "In the interest of <b>service</b>, effective {effective}, <i>to wit</i>:",
+    rows: ROWS,
+  });
+
+  // <i> in the body is the only markup honoured; the Effective field is text.
+  assert.match(
+    html,
+    /<p class="body-text">In the interest of &lt;b&gt;service&lt;\/b&gt;, effective &lt;i&gt;\$&amp; 2026&lt;\/i&gt;, <i>to wit<\/i>:<\/p>/,
+  );
+  assert.doesNotMatch(html, /In the exigency/);
+});
+
+test("a blank body prints the standard sentence, an unclosed <i> prints literally", () => {
+  const base = { soNo: "X", subject: "S", soDate: "2025-05-29", periodCovered: "JUNE 2025", rows: ROWS };
+  for (const bodyText of [null, "   "]) {
+    assert.match(renderJobOrderSpecialOrder({ ...base, bodyText }), /In the exigency of public service/);
+  }
+  assert.match(renderJobOrderSpecialOrder({ ...base, bodyText: "a <i>b" }), /a &lt;i&gt;b<\/p>/);
+});
+
 test("a null area prints as an empty cell rather than 'null'", () => {
   const html = renderJobOrderSpecialOrder({
     soNo: "X",

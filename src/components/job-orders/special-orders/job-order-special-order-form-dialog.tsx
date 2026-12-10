@@ -30,6 +30,8 @@ import {
   getJobOrdersForSpecialOrderPicker,
   updateJobOrderSpecialOrder,
 } from "@/lib/actions/job-order-special-order-actions";
+import { JobOrderSpecialOrderBodyField } from "./job-order-special-order-body-field";
+import { DEFAULT_SPECIAL_ORDER_BODY } from "@/lib/job-order-special-order-body";
 import type {
   JobOrderSpecialOrder,
   JobOrderSpecialOrderPickerOption,
@@ -48,6 +50,7 @@ const blankDefaults: JobOrderSpecialOrderCreateValues = {
   so_date: "",
   so_no: null,
   period_covered: null,
+  body_text: DEFAULT_SPECIAL_ORDER_BODY,
   employee_ids: [],
 };
 
@@ -106,6 +109,7 @@ export function JobOrderSpecialOrderFormDialog({
         so_date: specialOrder.so_date,
         so_no: specialOrder.so_no,
         period_covered: specialOrder.period_covered,
+        body_text: specialOrder.body_text ?? DEFAULT_SPECIAL_ORDER_BODY,
         employee_ids: [],
       });
     } else {
@@ -257,10 +261,23 @@ export function JobOrderSpecialOrderFormDialog({
               {...register("period_covered")}
             />
             <p className="text-xs text-muted-foreground">
-              Printed word-for-word in “…during Saturdays and Holidays only
-              effective <strong>…</strong>; thus:”.
+              Printed word-for-word wherever the sentence below says{" "}
+              <code>{"{effective}"}</code>.
             </p>
           </div>
+
+          <JobOrderSpecialOrderBodyField
+            id="body_text"
+            value={watch("body_text") ?? ""}
+            onChange={(v) =>
+              setValue("body_text", v, {
+                shouldDirty: true,
+                shouldValidate: true,
+              })
+            }
+            effective={watch("period_covered")}
+            error={errors.body_text?.message}
+          />
 
           {!isEdit && (
             <div className="space-y-2">
