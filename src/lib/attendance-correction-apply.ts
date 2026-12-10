@@ -9,6 +9,7 @@
 import "server-only";
 
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { recomputeVlDeductionForDates } from "@/lib/attendance-deduction-recompute";
 import { loadScheduleContext } from "@/lib/schedule-context";
 import {
   buildCorrectionRecord,
@@ -211,5 +212,14 @@ export async function applyCorrectionItems(
       p_rows: rows,
     });
   if (rpcError) throw rpcError;
+
+  // The days just changed, so the VL charged for their months may be wrong now.
+  if (outcome === "applied") {
+    await recomputeVlDeductionForDates(
+      supabase,
+      employeeId,
+      rows.map((r) => r.duty_date),
+    );
+  }
   return outcome as "applied" | "needs_rebase";
 }
