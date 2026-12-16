@@ -111,7 +111,7 @@ const W = {
   name: 150,
   designation: 72,
   date: 50,
-  monthly_rate: 70,
+  daily_rate: 70,
   accrued: 76,
   gratuity: 76,
   wage_premium: 76,
@@ -171,7 +171,7 @@ function TableHead() {
       <HeadCell width={W.name}>NAME</HeadCell>
       <HeadCell width={W.designation}>Designation</HeadCell>
       <HeadCell width={W.date * 2}>Start of Employment</HeadCell>
-      <HeadCell width={W.monthly_rate}>Monthly Rate</HeadCell>
+      <HeadCell width={W.daily_rate}>Daily Rate</HeadCell>
       <HeadCell width={W.accrued}>Amount Accrued</HeadCell>
       <HeadCell width={W.gratuity}>Gratuity Pay</HeadCell>
       <HeadCell width={W.wage_premium}>Wage Premium</HeadCell>
@@ -206,7 +206,7 @@ function TotalRow({ label, totals }: { label: string; totals: GratuityAmounts })
       <Cell width={W.designation} />
       <Cell width={W.date} />
       <Cell width={W.date} />
-      <Cell width={W.monthly_rate} />
+      <Cell width={W.daily_rate} />
       <AmountCells amounts={totals} peso />
       <Cell width={W.no} />
       <Cell width={W.signature} />
@@ -287,7 +287,7 @@ export function JobOrderGratuityPdf({
                       ? "Present"
                       : date(r.employed_to)}
                   </Cell>
-                  <Money width={W.monthly_rate} value={r.monthly_rate} peso={i === 0} />
+                  <Money width={W.daily_rate} value={r.daily_rate} peso={i === 0} />
                   <AmountCells amounts={r} peso={i === 0} />
                   <Cell width={W.no}>{no}</Cell>
                   <Cell width={W.signature} />

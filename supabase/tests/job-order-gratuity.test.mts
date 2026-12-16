@@ -38,17 +38,17 @@ test("months of service run from date to date", () => {
 test("pay is daily rate x 20% x working days, up to each cap", () => {
   const pay = (rate: number, start: string) => {
     const a = computeGratuityAmounts(rate, computeGratuityService(start, null, 2026));
-    return [a.monthly_rate, a.gratuity, a.wage_premium, a.accrued, a.net];
+    return [a.gratuity, a.wage_premium, a.accrued, a.net];
   };
   // 22 days × 500 × 20%: below both caps, so the two columns are equal.
-  assert.deepEqual(pay(500, "2026-12-01"), [11000, 2200, 2200, 4400, 4400]);
+  assert.deepEqual(pay(500, "2026-12-01"), [2200, 2200, 4400, 4400]);
   // Oct 27–30 is 4 weekdays, plus two complete months: 48 days.
-  assert.deepEqual(pay(500, "2026-10-27"), [11000, 4800, 4800, 9600, 9600]);
+  assert.deepEqual(pay(500, "2026-10-27"), [4800, 4800, 9600, 9600]);
   // Caps by length of service: under 2 months, 2, 3, then 4 or more.
-  assert.deepEqual(pay(2000, "2026-12-01").slice(1, 3), [4000, 8800]);
-  assert.deepEqual(pay(2000, "2026-10-27").slice(1, 3), [5000, 13000]);
-  assert.deepEqual(pay(2000, "2026-10-01").slice(1, 3), [6000, 13000]);
-  assert.deepEqual(pay(2000, "2026-09-01").slice(1, 3), [7000, 13000]);
+  assert.deepEqual(pay(2000, "2026-12-01").slice(0, 2), [4000, 8800]);
+  assert.deepEqual(pay(2000, "2026-10-27").slice(0, 2), [5000, 13000]);
+  assert.deepEqual(pay(2000, "2026-10-01").slice(0, 2), [6000, 13000]);
+  assert.deepEqual(pay(2000, "2026-09-01").slice(0, 2), [7000, 13000]);
 });
 
 const emp = (o: Partial<GratuityEmployee>): GratuityEmployee => ({
@@ -70,12 +70,12 @@ test("records missing a date or rate are reported, not guessed at", () => {
     emp({ full_name: "Inactive", status: "inactive" }),
     emp({ full_name: "No rate", daily_rate: null }),
   ]);
-  assert.deepEqual(p.rows.map((r) => [r.full_name, r.employed_to, r.gratuity]), [
-    ["Ann", "2026-03-31", 6000],
-    ["Zed", "2026-12-31", 7000],
+  assert.deepEqual(p.rows.map((r) => [r.full_name, r.employed_to, r.daily_rate, r.gratuity]), [
+    ["Ann", "2026-03-31", 500, 6000],
+    ["Zed", "2026-12-31", 500, 7000],
   ]);
   assert.deepEqual(p.totals, {
-    monthly_rate: 22000, accrued: 32600, gratuity: 13000, wage_premium: 19600, net: 32600,
+    accrued: 32600, gratuity: 13000, wage_premium: 19600, net: 32600,
   });
   assert.deepEqual(p.skipped.map((s) => s.full_name), ["Inactive", "No rate", "No start"]);
 });

@@ -11,8 +11,6 @@
  * the length of service within the year (GRATUITY_CAPS). No tax is deducted, so
  * the net is the two together.
  *
- * The form's Monthly Rate column is only printed (daily rate × 22).
- *
  * Inactive people are included for the part of the year they worked. When the
  * roster lacks a date, the year's payrolls stand in for it: the last period
  * with paid time for a missing Date Separated, the first for a missing Date
@@ -62,7 +60,6 @@ export interface GratuityService {
 }
 
 export interface GratuityAmounts {
-  monthly_rate: number;
   /** Gratuity + wage premium, the form's "Amount Accrued". */
   accrued: number;
   gratuity: number;
@@ -73,6 +70,7 @@ export interface GratuityAmounts {
 export interface GratuityRow extends GratuityService, GratuityAmounts {
   id: string;
   full_name: string;
+  daily_rate: number;
   employed_from: string;
   /** Date Separated, or the last day of the year for someone still employed. */
   employed_to: string;
@@ -160,7 +158,6 @@ export function computeGratuityAmounts(
   const wagePremium = Math.min(earned, WAGE_PREMIUM_MAX);
   const accrued = centavos(gratuity + wagePremium);
   return {
-    monthly_rate: centavos(dailyRate * GRATUITY_DAYS_PER_MONTH),
     accrued,
     gratuity,
     wage_premium: wagePremium,
@@ -210,6 +207,7 @@ export function buildGratuityPayroll(
     rows.push({
       id: e.id,
       full_name: e.full_name,
+      daily_rate: e.daily_rate,
       employed_from: started,
       employed_to:
         separated && separated < `${year}-12-31`
@@ -234,7 +232,6 @@ export function sumGratuity(rows: GratuityAmounts[]): GratuityAmounts {
   const sum = (key: keyof GratuityAmounts) =>
     rows.reduce((s, r) => s + Math.round(r[key] * 100), 0) / 100;
   return {
-    monthly_rate: sum("monthly_rate"),
     accrued: sum("accrued"),
     gratuity: sum("gratuity"),
     wage_premium: sum("wage_premium"),
