@@ -10,45 +10,45 @@ import {
   type GratuityEmployee,
 } from "../../src/lib/job-order-gratuity.ts";
 
-const svc = (start: string, end: string | null = null, year = 2026) => {
-  const s = computeGratuityService(start, end, year);
-  return [s.fullMonths, s.partialMonths.map((m) => `${m.days}/${m.daysInMonth}`), s.monthsOfService];
+const svc = (start: string, end: string | null = null) => {
+  const s = computeGratuityService(start, end, 2026);
+  return [s.fullMonths, s.partialDays, s.totalDays, s.monthsOfService];
 };
 
-test("months count as complete only from the first day to the last", () => {
-  assert.deepEqual(svc("2020-02-01"), [12, [], 12]);
-  assert.deepEqual(svc("2026-03-16"), [9, ["16/31"], 9]);
-  assert.deepEqual(svc("2020-01-01", "2026-06-10"), [5, ["10/30"], 5]);
-  assert.deepEqual(svc("2026-03-09", "2026-03-13"), [0, ["5/31"], 0]);
-  // Feb 1, 2026 is a Sunday, but days served are calendar days.
-  assert.deepEqual(svc("2026-02-02"), [10, ["27/28"], 10]);
+test("complete months are 22 days; partial months count actual weekdays", () => {
+  assert.deepEqual(svc("2020-02-01"), [12, 0, 264, 12]);
+  // Mar 16–31, 2026 has 12 weekdays; Jun 1–10 has 8.
+  assert.deepEqual(svc("2026-03-16"), [9, 12, 210, 9]);
+  assert.deepEqual(svc("2020-01-01", "2026-06-10"), [5, 8, 118, 5]);
+  assert.deepEqual(svc("2026-03-09", "2026-03-13"), [0, 5, 5, 0]);
+  // Feb 1, 2026 is a Sunday, so no working day was missed.
+  assert.deepEqual(svc("2026-02-02").slice(0, 3), [11, 0, 242]);
+  // July 2026 has 23 weekdays; a partial month never exceeds 22.
+  assert.deepEqual(svc("2026-07-02").slice(0, 3), [5, 22, 132]);
 });
 
 test("months of service run from date to date", () => {
-  assert.equal(svc("2026-03-16", "2026-05-15")[2], 2);
-  assert.equal(svc("2026-03-16", "2026-05-14")[2], 1);
-  assert.equal(svc("2026-01-01", "2026-04-30")[2], 4);
-  assert.equal(svc("2026-01-01", "2026-04-29")[2], 3);
-  assert.equal(svc("2026-01-31", "2026-02-28")[2], 1);
+  assert.equal(svc("2026-03-16", "2026-05-15")[3], 2);
+  assert.equal(svc("2026-03-16", "2026-05-14")[3], 1);
+  assert.equal(svc("2026-01-01", "2026-04-30")[3], 4);
+  assert.equal(svc("2026-01-01", "2026-04-29")[3], 3);
+  assert.equal(svc("2026-01-31", "2026-02-28")[3], 1);
 });
 
-test("matches the 2025 payroll this form is modelled on, before its tax", () => {
+test("pay is daily rate x 20% x working days, up to each cap", () => {
   const pay = (rate: number, start: string) => {
-    const a = computeGratuityAmounts(rate, computeGratuityService(start, null, 2025));
-    return [a.accrued, a.gratuity, a.wage_premium, a.net];
+    const a = computeGratuityAmounts(rate, computeGratuityService(start, null, 2026));
+    return [a.monthly_rate, a.gratuity, a.wage_premium, a.accrued, a.net];
   };
-  assert.deepEqual(pay(20000, "2025-10-27"), [13645.16, 5000, 8645.16, 13645.16]);
-  assert.deepEqual(pay(25000, "2025-10-01"), [19000, 6000, 13000, 19000]);
-  assert.deepEqual(pay(25000, "2025-12-01"), [9000, 4000, 5000, 9000]);
-  assert.deepEqual(pay(24000, "2025-08-14"), [20000, 7000, 13000, 20000]);
-  assert.deepEqual(pay(60000, "2023-05-01"), [20000, 7000, 13000, 20000]);
-});
-
-test("below the caps, gratuity and wage premium are the same amount", () => {
-  const a = computeGratuityAmounts(11000, computeGratuityService("2026-12-01", null, 2026));
-  assert.deepEqual(a, {
-    monthly_rate: 11000, accrued: 4400, gratuity: 2200, wage_premium: 2200, net: 4400,
-  });
+  // 22 days × 500 × 20%: below both caps, so the two columns are equal.
+  assert.deepEqual(pay(500, "2026-12-01"), [11000, 2200, 2200, 4400, 4400]);
+  // Oct 27–30 is 4 weekdays, plus two complete months: 48 days.
+  assert.deepEqual(pay(500, "2026-10-27"), [11000, 4800, 4800, 9600, 9600]);
+  // Caps by length of service: under 2 months, 2, 3, then 4 or more.
+  assert.deepEqual(pay(2000, "2026-12-01").slice(1, 3), [4000, 8800]);
+  assert.deepEqual(pay(2000, "2026-10-27").slice(1, 3), [5000, 13000]);
+  assert.deepEqual(pay(2000, "2026-10-01").slice(1, 3), [6000, 13000]);
+  assert.deepEqual(pay(2000, "2026-09-01").slice(1, 3), [7000, 13000]);
 });
 
 const emp = (o: Partial<GratuityEmployee>): GratuityEmployee => ({
