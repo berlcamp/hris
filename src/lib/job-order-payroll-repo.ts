@@ -23,6 +23,7 @@ import {
   deriveAreasLabel,
   type JobOrderSssLine,
 } from "./job-order-payroll-helpers.ts";
+import type { GratuityEmployee } from "./job-order-gratuity.ts";
 import { endOfMonth, startOfMonth } from "./month-range.ts";
 import {
   JO_SELECT_FOR_SNAPSHOT,
@@ -139,6 +140,34 @@ export async function loadSssLinesForMonth(
     }
   }
   return lines;
+}
+
+/**
+ * The whole live roster, inactive people included: someone who separated
+ * during the year is still owed gratuity for the days they served.
+ */
+export async function loadGratuityEmployees(
+  supabase: PayrollDbClient,
+): Promise<GratuityEmployee[]> {
+  const employees: GratuityEmployee[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .schema("hris")
+      .from("job_order_employees")
+      .select(
+        "id, full_name, status, daily_rate, date_started, date_separated",
+      )
+      .is("deleted_at", null)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+
+    const batch = (data ?? []) as GratuityEmployee[];
+    for (const e of batch) {
+      employees.push({ ...e, daily_rate: toNumber(e.daily_rate) });
+    }
+    if (batch.length < PAGE_SIZE) return employees;
+  }
 }
 
 /** Recompute the denormalized `areas` label after any membership change. */

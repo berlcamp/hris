@@ -21,11 +21,13 @@ import {
   PAYROLL_LOCKED_ERROR,
 } from "@/lib/job-order-payroll-guards";
 import {
+  loadGratuityEmployees,
   loadJobOrdersForSnapshot,
   loadMembers,
   loadSssLinesForMonth,
   recomputeAreas,
 } from "@/lib/job-order-payroll-repo";
+import { buildGratuityPayroll, type GratuityPayroll } from "@/lib/job-order-gratuity";
 import { isMonthKey } from "@/lib/month-range";
 import {
   jobOrderPayrollCreateSchema,
@@ -268,6 +270,21 @@ export async function getJobOrderSssContributionsForMonth(
   const supabase = createAdminClient();
   const lines = await loadSssLinesForMonth(supabase, monthKey);
   return { rows: sssByWorker(lines), error: null };
+}
+
+/**
+ * The year's Service Gratuity Pay payroll, computed from the roster as it
+ * stands now. Read-only: nothing is saved.
+ */
+export async function getJobOrderGratuityPayroll(): Promise<{
+  payroll: GratuityPayroll | null;
+  error: string | null;
+}> {
+  const user = await getCurrentUser();
+  if (!canViewJobOrders(user?.roles)) return { payroll: null, error: "Unauthorized" };
+
+  const employees = await loadGratuityEmployees(createAdminClient());
+  return { payroll: buildGratuityPayroll(employees), error: null };
 }
 
 export async function getJobOrderAreasForPicker(): Promise<JobOrderAreaOption[]> {

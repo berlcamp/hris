@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { jobOrderPayrollColumns } from "@/components/tables/columns/job-order-payroll-columns";
 import { JobOrderPayrollCreateDialog } from "./job-order-payroll-create-dialog";
+import { JobOrderGratuityButton } from "./job-order-gratuity-button";
 import { JobOrderSssMonthlyPrintDialog } from "./job-order-sss-monthly-print-dialog";
 import {
   JobOrderPayrollDuplicateDialog,
@@ -243,7 +244,8 @@ export function JobOrderPayrollListClient({
           </Button>
         )}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <JobOrderGratuityButton />
           <JobOrderSssMonthlyPrintDialog />
           {canEdit && (
             <Button size="sm" onClick={() => setCreateOpen(true)}>
