@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Calculator, Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -47,19 +47,22 @@ function NoteList({
   );
 }
 
+type GratuityDocument = "payroll" | "summary";
+
 /**
- * Downloads the Gratuity Pay & Wage Premium payroll as a PDF. Nothing is stored: it
- * is computed from the roster on every click. Records with missing details are
+ * Downloads the Gratuity Pay & Wage Premium payroll, or the summary of how its
+ * amounts were computed, as a PDF. Nothing is stored: both are computed from
+ * the roster on every click. Records with missing details are
  * listed afterwards: those left off, and those paid on a payroll-derived date.
  */
 export function JobOrderGratuityButton() {
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<GratuityDocument | null>(null);
   const [skipped, setSkipped] = useState<GratuityNote[]>([]);
   const [estimated, setEstimated] = useState<GratuityNote[]>([]);
   const [reviewOpen, setReviewOpen] = useState(false);
 
-  const handleGenerate = async () => {
-    setLoading(true);
+  const handleGenerate = async (kind: GratuityDocument) => {
+    setLoading(kind);
     try {
       const [{ payroll, error }, signatories] = await Promise.all([
         getJobOrderGratuityPayroll(),
@@ -75,21 +78,33 @@ export function JobOrderGratuityButton() {
       } else {
         // Loaded on demand: the PDF renderer is large and most visits to this
         // page never need it.
-        const [{ pdf }, { JobOrderGratuityPdf }] = await Promise.all([
-          import("@react-pdf/renderer"),
-          import("@/components/pdf/job-order-gratuity-pdf"),
-        ]);
-        const blob = await pdf(
-          <JobOrderGratuityPdf payroll={payroll} signatories={signatories} />,
-        ).toBlob();
+        const { pdf } = await import("@react-pdf/renderer");
+        let blob: Blob;
+        if (kind === "payroll") {
+          const { JobOrderGratuityPdf } = await import(
+            "@/components/pdf/job-order-gratuity-pdf"
+          );
+          blob = await pdf(
+            <JobOrderGratuityPdf payroll={payroll} signatories={signatories} />,
+          ).toBlob();
+        } else {
+          const { JobOrderGratuitySummaryPdf } = await import(
+            "@/components/pdf/job-order-gratuity-summary-pdf"
+          );
+          blob = await pdf(<JobOrderGratuitySummaryPdf payroll={payroll} />).toBlob();
+        }
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `JO_Gratuity_Pay_Wage_Premium_Payroll_${payroll.year}.pdf`;
+        a.download = `JO_Gratuity_Pay_Wage_Premium_${
+          kind === "payroll" ? "Payroll" : "Computation_Summary"
+        }_${payroll.year}.pdf`;
         a.click();
         URL.revokeObjectURL(url);
         toast.success(
-          `Generated gratuity pay and wage premium for ${payroll.rows.length} Job Order employees.`,
+          `Generated the ${
+            kind === "payroll" ? "payroll" : "computation summary"
+          } for ${payroll.rows.length} Job Order employees.`,
         );
       }
 
@@ -99,19 +114,32 @@ export function JobOrderGratuityButton() {
     } catch {
       toast.error("Could not generate the gratuity payroll. Please try again.");
     } finally {
-      setLoading(false);
+      setLoading(null);
     }
   };
 
   return (
     <>
-      <Button size="sm" variant="outline" onClick={handleGenerate} disabled={loading}>
-        {loading ? (
+      <Button size="sm" variant="outline" onClick={() => handleGenerate("payroll")} disabled={loading !== null}>
+        {loading === "payroll" ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
           <Download className="h-4 w-4" />
         )}
         Generate {GRATUITY_YEAR} Gratuity Pay &amp; Wage Premium Payroll
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => handleGenerate("summary")}
+        disabled={loading !== null}
+      >
+        {loading === "summary" ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Calculator className="h-4 w-4" />
+        )}
+        {GRATUITY_YEAR} Computation Summary
       </Button>
       <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
         <DialogContent className="sm:max-w-lg">

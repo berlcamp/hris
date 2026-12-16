@@ -174,6 +174,40 @@ export function computeGratuityAmounts(
   };
 }
 
+export interface GratuityComputationLine {
+  months: number;
+  days: number;
+  formula: string;
+  amount: number;
+}
+
+/** The computation as the summary prints it: complete months, then odd days. */
+export function gratuityComputationLines(
+  row: Pick<GratuityRow, "daily_rate" | "fullMonths" | "partialDays">,
+): GratuityComputationLine[] {
+  const { daily_rate: rate, fullMonths, partialDays } = row;
+  const base = `${rate}*${GRATUITY_RATE * 100}%`;
+  const amount = (days: number) => centavos(rate * GRATUITY_RATE * days);
+  const lines: GratuityComputationLine[] = [];
+  if (fullMonths > 0) {
+    lines.push({
+      months: fullMonths,
+      days: 0,
+      formula: `${base}*${GRATUITY_DAYS_PER_MONTH}*${fullMonths}mo.`,
+      amount: amount(fullMonths * GRATUITY_DAYS_PER_MONTH),
+    });
+  }
+  if (partialDays > 0) {
+    lines.push({
+      months: 0,
+      days: partialDays,
+      formula: `${base}*${partialDays}${partialDays === 1 ? "day" : "days"}`,
+      amount: amount(partialDays),
+    });
+  }
+  return lines;
+}
+
 export function buildGratuityPayroll(
   employees: GratuityEmployee[],
   year: number = GRATUITY_YEAR,

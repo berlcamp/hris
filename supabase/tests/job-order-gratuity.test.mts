@@ -7,6 +7,7 @@ import {
   buildGratuityPayroll,
   computeGratuityAmounts,
   computeGratuityService,
+  gratuityComputationLines,
   type GratuityEmployee,
 } from "../../src/lib/job-order-gratuity.ts";
 
@@ -127,4 +128,15 @@ test("people with no service in the year are neither paid nor reported", () => {
     emp({ date_started: "2027-01-04" }),
   ]);
   assert.equal(p.rows.length + p.skipped.length, 0);
+});
+
+test("the summary shows complete months and odd days on their own lines", () => {
+  const [row] = buildGratuityPayroll([emp({ daily_rate: 480, date_started: "2026-09-03" })]).rows;
+  const lines = gratuityComputationLines(row);
+  assert.deepEqual(lines, [
+    { months: 3, days: 0, formula: "480*20%*22*3mo.", amount: 6336 },
+    { months: 0, days: 20, formula: "480*20%*20days", amount: 1920 },
+  ]);
+  // Under the cap, the lines add up to the wage premium paid.
+  assert.equal(lines[0].amount + lines[1].amount, row.wage_premium);
 });
