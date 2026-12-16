@@ -12,6 +12,11 @@
  * gratuity reads as monthly rate × 20% × months. The
  * gratuity is capped at ₱10,000, and the 10% tax is taken from the capped
  * amount.
+ *
+ * Inactive people are included for the part of the year they worked. When the
+ * roster lacks a date, the year's payrolls stand in for it: the last period
+ * with paid time for a missing Date Separated, the first for a missing Date
+ * Started. Those rows are reported as `estimated` so HR can confirm them.
  */
 
 import { countWeekdays } from "./job-order-payroll-helpers.ts";
@@ -31,6 +36,13 @@ export interface GratuityEmployee {
   daily_rate: number | null;
   date_started: string | null;
   date_separated: string | null;
+  /** First and last payroll periods in the year with paid time, if any. */
+  payroll_span: PayrollSpan | null;
+}
+
+export interface PayrollSpan {
+  start: string;
+  end: string;
 }
 
 export interface GratuityService {
@@ -56,7 +68,7 @@ export interface GratuityRow extends GratuityService, GratuityAmounts {
   employed_to: string;
 }
 
-export interface GratuitySkipped {
+export interface GratuityNote {
   id: string;
   full_name: string;
   reason: string;
@@ -66,7 +78,9 @@ export interface GratuityPayroll {
   year: number;
   rows: GratuityRow[];
   /** People whose record is missing something the computation needs. */
-  skipped: GratuitySkipped[];
+  skipped: GratuityNote[];
+  /** People who ARE paid, on a date taken from payroll records. */
+  estimated: GratuityNote[];
   totals: GratuityAmounts;
 }
 
@@ -128,35 +142,47 @@ export function buildGratuityPayroll(
   year: number = GRATUITY_YEAR,
 ): GratuityPayroll {
   const rows: GratuityRow[] = [];
-  const skipped: GratuitySkipped[] = [];
+  const skipped: GratuityNote[] = [];
+  const estimated: GratuityNote[] = [];
 
   for (const e of employees) {
     // Left before the year or starts after it: not owed, so not a data gap.
     if (e.date_separated && e.date_separated < `${year}-01-01`) continue;
     if (e.date_started && e.date_started > `${year}-12-31`) continue;
 
+    const started = e.date_started ?? e.payroll_span?.start ?? null;
+    // Without an end date, an inactive worker would be paid for the whole year.
+    const needsEnd = e.status === "inactive" && !e.date_separated;
+    const separated = needsEnd ? (e.payroll_span?.end ?? null) : e.date_separated;
+
     const missing: string[] = [];
-    if (!e.date_started) missing.push("no Date Started");
-    // Without the date, an inactive worker would be paid for the whole year.
-    if (e.status === "inactive" && !e.date_separated) {
-      missing.push("inactive with no Date Separated");
+    if (!started) missing.push("no Date Started");
+    if (needsEnd && !separated) {
+      missing.push(`inactive, no Date Separated or ${year} payroll`);
     }
     if (!e.daily_rate) missing.push("no Daily Rate");
-    if (!e.date_started || !e.daily_rate || missing.length > 0) {
+    if (!started || !e.daily_rate || missing.length > 0) {
       skipped.push({ id: e.id, full_name: e.full_name, reason: missing.join(", ") });
       continue;
     }
 
-    const service = computeGratuityService(e.date_started, e.date_separated, year);
+    const service = computeGratuityService(started, separated, year);
     if (service.totalDays === 0) continue;
+
+    const notes: string[] = [];
+    if (!e.date_started) notes.push(`From ${started}`);
+    if (needsEnd) notes.push(`To ${separated}`);
+    if (notes.length > 0) {
+      estimated.push({ id: e.id, full_name: e.full_name, reason: notes.join(", ") });
+    }
 
     rows.push({
       id: e.id,
       full_name: e.full_name,
-      employed_from: e.date_started,
+      employed_from: started,
       employed_to:
-        e.date_separated && e.date_separated < `${year}-12-31`
-          ? e.date_separated
+        separated && separated < `${year}-12-31`
+          ? separated
           : `${year}-12-31`,
       ...service,
       ...computeGratuityAmounts(e.daily_rate, service.totalDays),
@@ -167,8 +193,9 @@ export function buildGratuityPayroll(
     a.full_name.localeCompare(b.full_name);
   rows.sort(byName);
   skipped.sort(byName);
+  estimated.sort(byName);
 
-  return { year, rows, skipped, totals: sumGratuity(rows) };
+  return { year, rows, skipped, estimated, totals: sumGratuity(rows) };
 }
 
 /** Adds in centavos so a long roster cannot drift off the printed rows. */

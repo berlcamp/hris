@@ -23,7 +23,7 @@ import {
   deriveAreasLabel,
   type JobOrderSssLine,
 } from "./job-order-payroll-helpers.ts";
-import type { GratuityEmployee } from "./job-order-gratuity.ts";
+import type { GratuityEmployee, PayrollSpan } from "./job-order-gratuity.ts";
 import { endOfMonth, startOfMonth } from "./month-range.ts";
 import {
   JO_SELECT_FOR_SNAPSHOT,
@@ -143,12 +143,57 @@ export async function loadSssLinesForMonth(
 }
 
 /**
+ * Each person's first and last payroll periods in `year` with paid time. A
+ * member row with neither days nor hours is not evidence of having worked.
+ */
+async function loadPayrollSpans(
+  supabase: PayrollDbClient,
+  year: number,
+): Promise<Map<string, PayrollSpan>> {
+  const spans = new Map<string, PayrollSpan>();
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .schema("hris")
+      .from("job_order_payroll_members")
+      .select(
+        "job_order_employee_id, days, hours, job_order_payrolls!inner(period_start, period_end, deleted_at)",
+      )
+      .not("job_order_employee_id", "is", null)
+      .is("job_order_payrolls.deleted_at", null)
+      .gte("job_order_payrolls.period_end", `${year}-01-01`)
+      .lte("job_order_payrolls.period_start", `${year}-12-31`)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+
+    const batch = (data ?? []) as unknown as {
+      job_order_employee_id: string;
+      days: unknown;
+      hours: unknown;
+      job_order_payrolls: { period_start: string; period_end: string };
+    }[];
+    for (const m of batch) {
+      if (!toNumber(m.days) && !toNumber(m.hours)) continue;
+      const { period_start: start, period_end: end } = m.job_order_payrolls;
+      const span = spans.get(m.job_order_employee_id);
+      spans.set(m.job_order_employee_id, {
+        start: span && span.start < start ? span.start : start,
+        end: span && span.end > end ? span.end : end,
+      });
+    }
+    if (batch.length < PAGE_SIZE) return spans;
+  }
+}
+
+/**
  * The whole live roster, inactive people included: someone who separated
  * during the year is still owed gratuity for the days they served.
  */
 export async function loadGratuityEmployees(
   supabase: PayrollDbClient,
+  year: number,
 ): Promise<GratuityEmployee[]> {
+  const spans = await loadPayrollSpans(supabase, year);
   const employees: GratuityEmployee[] = [];
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await supabase
@@ -162,9 +207,13 @@ export async function loadGratuityEmployees(
       .range(from, from + PAGE_SIZE - 1);
     if (error) throw error;
 
-    const batch = (data ?? []) as GratuityEmployee[];
+    const batch = (data ?? []) as Omit<GratuityEmployee, "payroll_span">[];
     for (const e of batch) {
-      employees.push({ ...e, daily_rate: toNumber(e.daily_rate) });
+      employees.push({
+        ...e,
+        daily_rate: toNumber(e.daily_rate),
+        payroll_span: spans.get(e.id) ?? null,
+      });
     }
     if (batch.length < PAGE_SIZE) return employees;
   }

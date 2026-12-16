@@ -27,7 +27,11 @@ import {
   loadSssLinesForMonth,
   recomputeAreas,
 } from "@/lib/job-order-payroll-repo";
-import { buildGratuityPayroll, type GratuityPayroll } from "@/lib/job-order-gratuity";
+import {
+  buildGratuityPayroll,
+  GRATUITY_YEAR,
+  type GratuityPayroll,
+} from "@/lib/job-order-gratuity";
 import { isMonthKey } from "@/lib/month-range";
 import {
   jobOrderPayrollCreateSchema,
@@ -283,7 +287,7 @@ export async function getJobOrderGratuityPayroll(): Promise<{
   const user = await getCurrentUser();
   if (!canViewJobOrders(user?.roles)) return { payroll: null, error: "Unauthorized" };
 
-  const employees = await loadGratuityEmployees(createAdminClient());
+  const employees = await loadGratuityEmployees(createAdminClient(), GRATUITY_YEAR);
   return { payroll: buildGratuityPayroll(employees), error: null };
 }
 

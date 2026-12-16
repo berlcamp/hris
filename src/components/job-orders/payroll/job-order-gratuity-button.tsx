@@ -15,17 +15,48 @@ import {
 } from "@/components/ui/dialog";
 import { getJobOrderGratuityPayroll } from "@/lib/actions/job-order-payroll-actions";
 import { getJobOrderSignatories } from "@/lib/actions/job-order-signatory-actions";
-import { GRATUITY_YEAR, type GratuitySkipped } from "@/lib/job-order-gratuity";
+import { GRATUITY_YEAR, type GratuityNote } from "@/lib/job-order-gratuity";
+
+function NoteList({
+  title,
+  description,
+  notes,
+}: {
+  title: string;
+  description: string;
+  notes: GratuityNote[];
+}) {
+  if (notes.length === 0) return null;
+  return (
+    <section className="space-y-2">
+      <div>
+        <h3 className="text-sm font-medium">
+          {title} ({notes.length})
+        </h3>
+        <p className="text-muted-foreground text-xs">{description}</p>
+      </div>
+      <ul className="divide-y rounded-md border text-sm">
+        {notes.map((n) => (
+          <li key={n.id} className="flex justify-between gap-4 px-3 py-2">
+            <span className="font-medium">{n.full_name}</span>
+            <span className="text-muted-foreground text-right">{n.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 /**
  * Downloads the Service Gratuity Pay payroll as a PDF. Nothing is stored: it
- * is computed from the roster on every click. Anyone whose record lacks a date
- * or rate is left off the PDF, so they are listed afterwards to be fixed.
+ * is computed from the roster on every click. Records with missing details are
+ * listed afterwards: those left off, and those paid on a payroll-derived date.
  */
 export function JobOrderGratuityButton() {
   const [loading, setLoading] = useState(false);
-  const [skipped, setSkipped] = useState<GratuitySkipped[]>([]);
-  const [skippedOpen, setSkippedOpen] = useState(false);
+  const [skipped, setSkipped] = useState<GratuityNote[]>([]);
+  const [estimated, setEstimated] = useState<GratuityNote[]>([]);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -63,7 +94,8 @@ export function JobOrderGratuityButton() {
       }
 
       setSkipped(payroll.skipped);
-      setSkippedOpen(payroll.skipped.length > 0);
+      setEstimated(payroll.estimated);
+      setReviewOpen(payroll.skipped.length + payroll.estimated.length > 0);
     } catch {
       toast.error("Could not generate the gratuity payroll. Please try again.");
     } finally {
@@ -81,25 +113,28 @@ export function JobOrderGratuityButton() {
         )}
         Generate {GRATUITY_YEAR} Service Gratuity Pay Payroll
       </Button>
-      <Dialog open={skippedOpen} onOpenChange={setSkippedOpen}>
+      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Not included in the payroll ({skipped.length})</DialogTitle>
+            <DialogTitle>Records to review</DialogTitle>
             <DialogDescription>
-              These records are missing details the computation needs. Complete
-              them in JO Employees, then generate again.
+              Complete these dates in JO Employees, then generate again.
             </DialogDescription>
           </DialogHeader>
-          <ul className="max-h-[50vh] divide-y overflow-y-auto rounded-md border text-sm">
-            {skipped.map((s) => (
-              <li key={s.id} className="flex justify-between gap-4 px-3 py-2">
-                <span className="font-medium">{s.full_name}</span>
-                <span className="text-muted-foreground text-right">{s.reason}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="max-h-[60vh] space-y-4 overflow-y-auto">
+            <NoteList
+              title="Not included in the payroll"
+              description="Missing details the computation needs."
+              notes={skipped}
+            />
+            <NoteList
+              title="Included using payroll dates"
+              description="The roster has no date, so the first or last payroll period worked was used."
+              notes={estimated}
+            />
+          </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setSkippedOpen(false)}>
+            <Button variant="outline" onClick={() => setReviewOpen(false)}>
               Close
             </Button>
           </DialogFooter>

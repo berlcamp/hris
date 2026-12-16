@@ -67,6 +67,7 @@ const emp = (o: Partial<GratuityEmployee>): GratuityEmployee => ({
   daily_rate: 500,
   date_started: "2020-01-01",
   date_separated: null,
+  payroll_span: null,
   ...o,
 });
 
@@ -86,6 +87,28 @@ test("records missing a date or rate are reported, not guessed at", () => {
     monthly_rate: 22000, gratuity: 16600, tax: 1660, net: 14940,
   });
   assert.deepEqual(p.skipped.map((s) => s.full_name), ["Inactive", "No rate", "No start"]);
+});
+
+test("the year's payrolls stand in for a missing date, and are reported", () => {
+  const span = { start: "2026-09-01", end: "2026-10-31" };
+  const p = buildGratuityPayroll([
+    emp({ full_name: "Left", status: "inactive", date_started: "2026-08-03", payroll_span: span }),
+    emp({ full_name: "No start", date_started: null, payroll_span: span }),
+    // Dates on the roster always win over payroll dates.
+    emp({ full_name: "Known", status: "inactive", date_separated: "2026-01-31", payroll_span: span }),
+    emp({ full_name: "Working", payroll_span: span }),
+  ]);
+  assert.deepEqual(
+    p.rows.map((r) => [r.full_name, r.employed_from, r.employed_to, r.totalDays]),
+    [
+      ["Known", "2020-01-01", "2026-01-31", 22],
+      ["Left", "2026-08-03", "2026-10-31", 66],
+      ["No start", "2026-09-01", "2026-12-31", 88],
+      ["Working", "2020-01-01", "2026-12-31", 264],
+    ],
+  );
+  assert.deepEqual(p.estimated.map((e) => e.full_name), ["Left", "No start"]);
+  assert.equal(p.skipped.length, 0);
 });
 
 test("people with no service in the year are neither paid nor reported", () => {
