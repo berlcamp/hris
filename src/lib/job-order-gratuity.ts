@@ -9,13 +9,17 @@
  * countWeekdays everywhere else in this module.
  *
  * The form prints a monthly rate (daily rate × 22), so for complete months the
- * gratuity reads as monthly rate × 20% × months. Tax is 10% of the gratuity.
+ * gratuity reads as monthly rate × 20% × months. The
+ * gratuity is capped at ₱10,000, and the 10% tax is taken from the capped
+ * amount.
  */
 
 import { countWeekdays } from "./job-order-payroll-helpers.ts";
 
 export const GRATUITY_YEAR = 2026;
 export const GRATUITY_RATE = 0.2;
+/** The most one person may claim, before tax. */
+export const GRATUITY_MAX = 10_000;
 export const GRATUITY_TAX_RATE = 0.1;
 export const GRATUITY_DAYS_PER_MONTH = 22;
 export const GRATUITY_ROWS_PER_PAGE = 15;
@@ -106,7 +110,10 @@ export function computeGratuityAmounts(
   dailyRate: number,
   totalDays: number,
 ): GratuityAmounts {
-  const gratuity = centavos(dailyRate * GRATUITY_RATE * totalDays);
+  const gratuity = Math.min(
+    centavos(dailyRate * GRATUITY_RATE * totalDays),
+    GRATUITY_MAX,
+  );
   const tax = centavos(gratuity * GRATUITY_TAX_RATE);
   return {
     monthly_rate: centavos(dailyRate * GRATUITY_DAYS_PER_MONTH),

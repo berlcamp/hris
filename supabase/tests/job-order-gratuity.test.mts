@@ -45,11 +45,18 @@ test("a partial month never exceeds 22 days", () => {
 });
 
 test("monthly rate, gratuity, 10% tax and net, to the centavo", () => {
-  assert.deepEqual(computeGratuityAmounts(500, 264), {
-    monthly_rate: 11000, gratuity: 26400, tax: 2640, net: 23760,
+  assert.deepEqual(computeGratuityAmounts(500, 88), {
+    monthly_rate: 11000, gratuity: 8800, tax: 880, net: 7920,
   });
   assert.deepEqual(computeGratuityAmounts(333.33, 7), {
     monthly_rate: 7333.26, gratuity: 466.66, tax: 46.67, net: 419.99,
+  });
+});
+
+test("gratuity is capped at 10,000 before tax", () => {
+  assert.equal(computeGratuityAmounts(500, 100).gratuity, 10000);
+  assert.deepEqual(computeGratuityAmounts(500, 264), {
+    monthly_rate: 11000, gratuity: 10000, tax: 1000, net: 9000,
   });
 });
 
@@ -66,17 +73,17 @@ const emp = (o: Partial<GratuityEmployee>): GratuityEmployee => ({
 test("records missing a date or rate are reported, not guessed at", () => {
   const p = buildGratuityPayroll([
     emp({ full_name: "Zed" }),
-    emp({ full_name: "Ann", status: "inactive", date_separated: "2026-06-30" }),
+    emp({ full_name: "Ann", status: "inactive", date_separated: "2026-03-31" }),
     emp({ full_name: "No start", date_started: null }),
     emp({ full_name: "Inactive", status: "inactive" }),
     emp({ full_name: "No rate", daily_rate: null }),
   ]);
   assert.deepEqual(p.rows.map((r) => [r.full_name, r.employed_to, r.gratuity]), [
-    ["Ann", "2026-06-30", 13200],
-    ["Zed", "2026-12-31", 26400],
+    ["Ann", "2026-03-31", 6600],
+    ["Zed", "2026-12-31", 10000],
   ]);
   assert.deepEqual(p.totals, {
-    monthly_rate: 22000, gratuity: 39600, tax: 3960, net: 35640,
+    monthly_rate: 22000, gratuity: 16600, tax: 1660, net: 14940,
   });
   assert.deepEqual(p.skipped.map((s) => s.full_name), ["Inactive", "No rate", "No start"]);
 });

@@ -245,7 +245,11 @@ export function JobOrderGratuityPdf({
                       prints the same constant. */}
                   <Cell width={W.designation}>JOB ORDER</Cell>
                   <Cell width={W.date}>{date(r.employed_from)}</Cell>
-                  <Cell width={W.date}>{date(r.employed_to)}</Cell>
+                  <Cell width={W.date}>
+                    {r.employed_to === `${payroll.year}-12-31`
+                      ? "Present"
+                      : date(r.employed_to)}
+                  </Cell>
                   <Cell width={W.monthly_rate} align="right">{money(r.monthly_rate)}</Cell>
                   <Cell width={W.gratuity} align="right">{money(r.gratuity)}</Cell>
                   <Cell width={W.tax} align="right">{money(r.tax)}</Cell>
