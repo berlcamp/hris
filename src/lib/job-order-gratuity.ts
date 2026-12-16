@@ -7,9 +7,12 @@
  *
  * Working days are Mon–Fri; holidays are not deducted, matching countWeekdays
  * everywhere else in this module. A month is complete when no working day was
- * missed. The wage premium is capped at ₱13,000; the gratuity cap depends on
+ * missed. The wage premium is capped at ₱10,000; the gratuity cap depends on
  * the length of service within the year (GRATUITY_CAPS). No tax is deducted, so
  * the net is the two together.
+ *
+ * Gratuity is only for people still employed at the end of the year. Someone who
+ * separated earlier gets the wage premium alone.
  *
  * Inactive people are included for the part of the year they worked. When the
  * roster lacks a date, the year's payrolls stand in for it: the last period
@@ -21,7 +24,7 @@ import { countWeekdays } from "./job-order-payroll-helpers.ts";
 
 export const GRATUITY_YEAR = 2026;
 export const GRATUITY_RATE = 0.2;
-export const WAGE_PREMIUM_MAX = 13_000;
+export const WAGE_PREMIUM_MAX = 10_000;
 /** Most gratuity by months of service in the year; first match wins. */
 export const GRATUITY_CAPS = [
   { months: 4, max: 7_000 },
@@ -62,6 +65,7 @@ export interface GratuityService {
 export interface GratuityAmounts {
   /** Gratuity + wage premium, the form's "Amount Accrued". */
   accrued: number;
+  /** 0, printed blank, for someone who separated before the year ended. */
   gratuity: number;
   wage_premium: number;
   net: number;
@@ -71,6 +75,8 @@ export interface GratuityRow extends GratuityService, GratuityAmounts {
   id: string;
   full_name: string;
   daily_rate: number;
+  /** Still employed on the last day of the year; printed as "Present". */
+  present: boolean;
   employed_from: string;
   /** Date Separated, or the last day of the year for someone still employed. */
   employed_to: string;
@@ -151,10 +157,11 @@ const centavos = (n: number) => Math.round(n * 100) / 100;
 export function computeGratuityAmounts(
   dailyRate: number,
   service: GratuityService,
+  present: boolean,
 ): GratuityAmounts {
   const earned = centavos(dailyRate * GRATUITY_RATE * service.totalDays);
   const cap = GRATUITY_CAPS.find((c) => service.monthsOfService >= c.months)!;
-  const gratuity = Math.min(earned, cap.max);
+  const gratuity = present ? Math.min(earned, cap.max) : 0;
   const wagePremium = Math.min(earned, WAGE_PREMIUM_MAX);
   const accrued = centavos(gratuity + wagePremium);
   return {
@@ -197,6 +204,7 @@ export function buildGratuityPayroll(
     const service = computeGratuityService(started, separated, year);
     if (service.totalDays === 0) continue;
 
+    const present = !separated || separated >= `${year}-12-31`;
     const notes: string[] = [];
     if (!e.date_started) notes.push(`From ${started}`);
     if (needsEnd) notes.push(`To ${separated}`);
@@ -209,12 +217,10 @@ export function buildGratuityPayroll(
       full_name: e.full_name,
       daily_rate: e.daily_rate,
       employed_from: started,
-      employed_to:
-        separated && separated < `${year}-12-31`
-          ? separated
-          : `${year}-12-31`,
+      present,
+      employed_to: present ? `${year}-12-31` : separated!,
       ...service,
-      ...computeGratuityAmounts(e.daily_rate, service),
+      ...computeGratuityAmounts(e.daily_rate, service, present),
     });
   }
 

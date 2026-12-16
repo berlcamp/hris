@@ -189,7 +189,12 @@ function AmountCells({ amounts, peso }: { amounts: GratuityAmounts; peso: boolea
   return (
     <>
       <Money width={W.accrued} value={amounts.accrued} peso={peso} />
-      <Money width={W.gratuity} value={amounts.gratuity} peso={peso} />
+      {/* Blank, not 0.00, for someone who separated during the year. */}
+      {amounts.gratuity > 0 ? (
+        <Money width={W.gratuity} value={amounts.gratuity} peso={peso} />
+      ) : (
+        <Cell width={W.gratuity} />
+      )}
       <Money width={W.wage_premium} value={amounts.wage_premium} peso={peso} />
       <Cell width={W.blank} />
       <Money width={W.net} value={amounts.net} peso={peso} />
@@ -283,9 +288,7 @@ export function JobOrderGratuityPdf({
                   <Cell width={W.designation}>JOB ORDER</Cell>
                   <Cell width={W.date} align="right">{date(r.employed_from)}</Cell>
                   <Cell width={W.date} align="left">
-                    {r.employed_to === `${payroll.year}-12-31`
-                      ? "Present"
-                      : date(r.employed_to)}
+                    {r.present ? "Present" : date(r.employed_to)}
                   </Cell>
                   <Money width={W.daily_rate} value={r.daily_rate} peso={i === 0} />
                   <AmountCells amounts={r} peso={i === 0} />
