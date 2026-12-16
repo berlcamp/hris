@@ -48,7 +48,7 @@ test("pay is daily rate x 20% x working days, up to each cap", () => {
   assert.deepEqual(pay(2000, "2026-12-01").slice(0, 2), [4000, 8800]);
   assert.deepEqual(pay(2000, "2026-10-27").slice(0, 2), [5000, 10000]);
   assert.deepEqual(pay(2000, "2026-10-01").slice(0, 2), [6000, 10000]);
-  assert.deepEqual(pay(2000, "2026-09-01").slice(0, 2), [7000, 10000]);
+  assert.deepEqual(pay(2000, "2026-09-01").slice(0, 2), [10000, 10000]);
 });
 
 const emp = (o: Partial<GratuityEmployee>): GratuityEmployee => ({
@@ -72,10 +72,10 @@ test("records missing a date or rate are reported, not guessed at", () => {
   ]);
   assert.deepEqual(p.rows.map((r) => [r.full_name, r.employed_to, r.daily_rate, r.gratuity]), [
     ["Ann", "2026-03-31", 500, 0],
-    ["Zed", "2026-12-31", 500, 7000],
+    ["Zed", "2026-12-31", 500, 10000],
   ]);
   assert.deepEqual(p.totals, {
-    accrued: 23600, gratuity: 7000, wage_premium: 16600, net: 23600,
+    accrued: 26600, gratuity: 10000, wage_premium: 16600, net: 26600,
   });
   assert.deepEqual(p.skipped.map((s) => s.full_name), ["Inactive", "No rate", "No start"]);
 });
@@ -89,9 +89,9 @@ test("gratuity is only for people still employed at year end", () => {
   assert.deepEqual(
     p.rows.map((r) => [r.full_name, r.present, r.gratuity, r.wage_premium, r.net]),
     [
-      ["Last day", true, 7000, 10000, 17000],
+      ["Last day", true, 10000, 10000, 20000],
       ["Left", false, 0, 10000, 10000],
-      ["Present", true, 7000, 10000, 17000],
+      ["Present", true, 10000, 10000, 20000],
     ],
   );
 });
