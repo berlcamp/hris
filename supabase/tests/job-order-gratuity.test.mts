@@ -40,15 +40,18 @@ test("pay is daily rate x 20% x working days, up to each cap", () => {
     const a = computeGratuityAmounts(rate, computeGratuityService(start, null, 2026), true);
     return [a.gratuity, a.wage_premium, a.accrued, a.net];
   };
-  // 22 days × 500 × 20%: below both caps, so the two columns are equal.
-  assert.deepEqual(pay(500, "2026-12-01"), [2200, 2200, 4400, 4400]);
-  // Oct 27–30 is 4 weekdays, plus two complete months: 48 days.
-  assert.deepEqual(pay(500, "2026-10-27"), [4800, 4800, 9600, 9600]);
-  // Caps by length of service: under 2 months, 2, 3, then 4 or more.
-  assert.deepEqual(pay(2000, "2026-12-01").slice(0, 2), [4000, 8800]);
-  assert.deepEqual(pay(2000, "2026-10-27").slice(0, 2), [5000, 10000]);
-  assert.deepEqual(pay(2000, "2026-10-01").slice(0, 2), [6000, 10000]);
-  assert.deepEqual(pay(2000, "2026-09-01").slice(0, 2), [10000, 10000]);
+  // 10 days × 500 × 20%: below both caps, so the two columns are equal.
+  assert.deepEqual(pay(500, "2026-12-18"), [1000, 1000, 2000, 2000]);
+  // Oct 27–30 is 4 weekdays, plus two complete months: 48 days. Gratuity is
+  // held to the 2-month cap.
+  assert.deepEqual(pay(500, "2026-10-27"), [3000, 4800, 7800, 7800]);
+  // Caps by length of service, from under 2 months to 6 or more.
+  const cap = (start: string) => pay(5000, start)[0];
+  assert.deepEqual(
+    ["12-01", "11-02", "11-01", "10-01", "09-01", "08-01", "07-02", "07-01", "01-01"]
+      .map((d) => cap(`2026-${d}`)),
+    [2000, 2000, 3000, 4000, 5000, 6000, 6000, 10000, 10000],
+  );
 });
 
 const emp = (o: Partial<GratuityEmployee>): GratuityEmployee => ({

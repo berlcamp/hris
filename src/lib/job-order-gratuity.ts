@@ -27,10 +27,12 @@ export const GRATUITY_RATE = 0.2;
 export const WAGE_PREMIUM_MAX = 10_000;
 /** Most gratuity by months of service in the year; first match wins. */
 export const GRATUITY_CAPS = [
-  { months: 4, max: 10_000 },
-  { months: 3, max: 6_000 },
-  { months: 2, max: 5_000 },
-  { months: 0, max: 4_000 },
+  { months: 6, max: 10_000 },
+  { months: 5, max: 6_000 },
+  { months: 4, max: 5_000 },
+  { months: 3, max: 4_000 },
+  { months: 2, max: 3_000 },
+  { months: 0, max: 2_000 },
 ] as const;
 /** Working days in a complete month, whatever the calendar says. */
 export const GRATUITY_DAYS_PER_MONTH = 22;
