@@ -218,7 +218,7 @@ export function JobOrderGratuityPdf({
     <Document title={`${payroll.year} Service Gratuity Pay Payroll - Job Order`}>
       {pages.map((rows, pageIndex) => (
         <Page key={pageIndex} size="LEGAL" orientation="landscape" style={styles.page}>
-          <Text style={styles.title}>CONTRACT OF SERVICE PAYROLL</Text>
+          <Text style={styles.title}>JOB ORDER PAYROLL</Text>
           <Text style={styles.title}>OFFICE OF THE CITY MAYOR</Text>
           <Text style={styles.title}>GRATUITY PAY {payroll.year}</Text>
 
