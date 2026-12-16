@@ -50,6 +50,7 @@ const EXPORT_COLUMNS: XlsxColumn<JobOrderEmployee>[] = [
   { header: "Previous Daily Rate", value: (e) => e.previous_daily_rate },
   { header: "Working Hours", value: (e) => e.working_hours },
   { header: "Date Started", value: (e) => e.date_started },
+  { header: "Date Separated", value: (e) => e.date_separated },
   { header: "Eligibility", value: (e) => e.eligibility },
   { header: "Recommended By", value: (e) => e.recommended_by },
   { header: "ATM", value: (e) => (e.has_atm ? "Yes" : "No") },
@@ -80,8 +81,10 @@ interface JobOrderListClientProps {
   organizationName: string;
   /** False for accounts that may not see a card token; the details dialog then omits the card. */
   canManageCards: boolean;
-  /** False for the read-only JO Viewer: no create, edit or delete. */
+  /** May edit an existing record. False for the read-only JO Viewer. */
   canEdit: boolean;
+  /** May also add and delete records. False for JO Editor and JO Viewer. */
+  canManage: boolean;
 }
 
 export function JobOrderListClient({
@@ -91,6 +94,7 @@ export function JobOrderListClient({
   organizationName,
   canManageCards,
   canEdit,
+  canManage,
 }: JobOrderListClientProps) {
   const router = useRouter();
   const [viewing, setViewing] = useState<JobOrderEmployee | null>(null);
@@ -140,7 +144,7 @@ export function JobOrderListClient({
           setEditing(employee);
         }
       : undefined,
-    onDelete: canEdit ? setDeleteTarget : undefined,
+    onDelete: canManage ? setDeleteTarget : undefined,
   });
 
   const areaOptions = areas.map((a) => ({ label: a.name, value: a.id }));
@@ -190,7 +194,7 @@ export function JobOrderListClient({
               filename="job-order-employees"
               sheetName="Job Order Employees"
             />
-            {canEdit && (
+            {canManage && (
               <Button size="sm" onClick={() => setCreating(true)}>
                 <Plus className="h-4 w-4" />
                 New Employee
@@ -250,6 +254,7 @@ export function JobOrderListClient({
                     daily_rate: editing.daily_rate,
                     working_hours: editing.working_hours ?? "",
                     date_started: editing.date_started ?? "",
+                    date_separated: editing.date_separated ?? "",
                     eligibility: editing.eligibility ?? "",
                     recommended_by: editing.recommended_by ?? "",
                     remarks: editing.remarks ?? "",

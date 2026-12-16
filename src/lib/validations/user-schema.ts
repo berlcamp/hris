@@ -14,6 +14,8 @@ export const ASSIGNABLE_ROLES = [
   "dtr_manager",
   "cos_manager",
   "jo_manager",
+  // Views Job Orders and edits JO employee details only (migration 116).
+  "jo_editor",
   // Read-only Job Orders (migration 103): opens and prints the whole module,
   // changes nothing.
   "jo_viewer",

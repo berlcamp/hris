@@ -45,6 +45,7 @@ export const jobOrderEmployeeSchema = z
     // migration 061. Plain optional free text, same shape as `sub_area`.
     working_hours: optionalText,
     date_started: z.string().optional().or(z.literal("")),
+    date_separated: z.string().optional().or(z.literal("")),
     eligibility: optionalText,
     recommended_by: optionalText,
     remarks: z.string().trim().max(1000).optional().or(z.literal("")),
@@ -73,6 +74,15 @@ export const jobOrderEmployeeSchema = z
     {
       message: "LandBank account number is required when Has ATM is Yes",
       path: ["landbank_account_number"],
+    },
+  )
+  // Both are ISO yyyy-mm-dd strings, so they compare chronologically.
+  .refine(
+    (v) =>
+      !v.date_started || !v.date_separated || v.date_separated >= v.date_started,
+    {
+      message: "Date Separated cannot be before Date Started",
+      path: ["date_separated"],
     },
   );
 

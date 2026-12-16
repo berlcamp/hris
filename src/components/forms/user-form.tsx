@@ -111,6 +111,12 @@ const roleOptions: {
     description: "Runs the Job Orders module: employees, areas, memos, payroll.",
   },
   {
+    value: "jo_editor",
+    label: "JO Editor",
+    description:
+      "Edits JO employee details. Views and prints the rest of Job Orders, but cannot create or edit payroll, memos or special orders.",
+  },
+  {
     value: "jo_viewer",
     label: "JO Viewer",
     description:

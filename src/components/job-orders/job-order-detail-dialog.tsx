@@ -156,6 +156,10 @@ export function JobOrderDetailDialog({
             />
             <Field label="Working Hours" value={employee.working_hours} />
             <Field label="Date Started" value={fmtDate(employee.date_started)} />
+            <Field
+              label="Date Separated"
+              value={fmtDate(employee.date_separated)}
+            />
             <Field label="Eligibility" value={employee.eligibility} />
             <Field label="Recommended By" value={employee.recommended_by} />
             <Field label="CSC Team" value={employee.csc_team} />

@@ -1,6 +1,12 @@
 import { redirect } from "next/navigation";
 import { getServerUser } from "@/lib/auth";
-import { canManageEvents, canManageJobOrders, canViewJobOrders, hasRole } from "@/lib/auth-helpers";
+import {
+  canEditJobOrderEmployees,
+  canManageEvents,
+  canManageJobOrders,
+  canViewJobOrders,
+  hasRole,
+} from "@/lib/auth-helpers";
 import { getJobOrderEmployees } from "@/lib/actions/job-order-actions";
 import { getJobOrderAreas } from "@/lib/actions/job-order-area-actions";
 import { getSystemSettings } from "@/lib/actions/settings-actions";
@@ -33,7 +39,8 @@ export default async function JobOrdersPage() {
         isSuperAdmin={hasRole(user?.roles, "super_admin")}
         organizationName={settings.lgu_name}
         canManageCards={canManageEvents(user?.roles)}
-        canEdit={canManageJobOrders(user?.roles)}
+        canEdit={canEditJobOrderEmployees(user?.roles)}
+        canManage={canManageJobOrders(user?.roles)}
       />
     </div>
   );

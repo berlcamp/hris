@@ -20,6 +20,7 @@ export type UserRole =
   | "dtr_manager"
   | "cos_manager"
   | "jo_manager"
+  | "jo_editor"
   | "jo_viewer"
   | "event_attendance_officer"
   | "employee";
@@ -506,6 +507,8 @@ export interface JobOrderEmployee {
   // quantity — see migration 061.
   working_hours: string | null;
   date_started: string | null;
+  /** Optional; informational only — does not drive `status`. */
+  date_separated: string | null;
   eligibility: string | null;
   recommended_by: string | null;
   remarks: string | null;

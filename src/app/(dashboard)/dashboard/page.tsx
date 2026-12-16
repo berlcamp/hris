@@ -79,10 +79,11 @@ export default async function DashboardPage() {
   // the one-figure version.
   if (
     user.role === "jo_manager" ||
+    user.role === "jo_editor" ||
     user.role === "jo_viewer" ||
     user.role === "cos_manager"
   ) {
-    const isJo = user.role === "jo_manager" || user.role === "jo_viewer";
+    const isJo = user.role !== "cos_manager";
     const count = isJo
       ? await getActiveJobOrderCount()
       : await getActiveCosEmployeeCount();

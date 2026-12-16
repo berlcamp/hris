@@ -3,7 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/actions/auth-actions";
-import { canManageJobOrders, canViewJobOrders } from "@/lib/auth-helpers";
+import {
+  canEditJobOrderEmployees,
+  canManageJobOrders,
+  canViewJobOrders,
+} from "@/lib/auth-helpers";
 import { logAudit } from "@/lib/audit";
 import { deriveSortName } from "@/lib/job-order-helpers";
 import {
@@ -20,8 +24,8 @@ export interface JobOrderFilters {
 
 const SELECT_COLUMNS = `
   id, full_name, sort_name, sex, purok, barangay, area_id, sub_area,
-  daily_rate, previous_daily_rate, working_hours, date_started, eligibility,
-  recommended_by, remarks, remarks_2, has_atm, landbank_account_number,
+  daily_rate, previous_daily_rate, working_hours, date_started,
+  date_separated, eligibility, recommended_by, remarks, remarks_2, has_atm, landbank_account_number,
   sss_no, sss_ss, sss_ec, community_tax_number, community_tax_date,
   community_tax_place_issued, status, legacy_id, created_at, updated_at,
   job_order_areas(name)
@@ -72,6 +76,7 @@ function toRow(input: JobOrderEmployeeValues) {
     daily_rate: input.daily_rate ?? null,
     working_hours: nullable(input.working_hours),
     date_started: nullable(input.date_started),
+    date_separated: nullable(input.date_separated),
     eligibility: nullable(input.eligibility),
     recommended_by: nullable(input.recommended_by),
     remarks: nullable(input.remarks),
@@ -258,7 +263,7 @@ export async function updateJobOrderEmployee(
   input: JobOrderEmployeeValues,
 ) {
   const user = await getCurrentUser();
-  if (!canManageJobOrders(user?.roles)) return { error: "Unauthorized" };
+  if (!canEditJobOrderEmployees(user?.roles)) return { error: "Unauthorized" };
 
   const parsed = jobOrderEmployeeSchema.safeParse(input);
   if (!parsed.success) {

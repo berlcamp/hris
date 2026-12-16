@@ -107,6 +107,7 @@ function jo(overrides: Partial<JobOrderEmployee> = {}): JobOrderEmployee {
     previous_daily_rate: 400,
     working_hours: "7:00 PM - 7:00 AM",
     date_started: "2020-02-01",
+    date_separated: null,
     eligibility: null,
     recommended_by: null,
     remarks: null,

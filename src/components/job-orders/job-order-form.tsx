@@ -54,6 +54,7 @@ const blankDefaults: JobOrderEmployeeValues = {
   daily_rate: null,
   working_hours: "",
   date_started: "",
+  date_separated: "",
   eligibility: "",
   recommended_by: "",
   remarks: "",
@@ -299,6 +300,25 @@ export function JobOrderForm({
               </Select>
             </div>
           </div>
+
+          {mode === "edit" && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="date_separated">Date Separated (optional)</Label>
+                <Input
+                  id="date_separated"
+                  type="date"
+                  {...register("date_separated")}
+                  aria-invalid={!!errors.date_separated}
+                />
+                {errors.date_separated && (
+                  <p className="text-sm text-destructive">
+                    {errors.date_separated.message}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">

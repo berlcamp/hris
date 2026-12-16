@@ -1373,6 +1373,7 @@ export type Database = {
           created_by: string | null
           csc_team: string | null
           daily_rate: number | null
+          date_separated: string | null
           date_started: string | null
           deleted_at: string | null
           eligibility: string | null
@@ -1407,6 +1408,7 @@ export type Database = {
           created_by?: string | null
           csc_team?: string | null
           daily_rate?: number | null
+          date_separated?: string | null
           date_started?: string | null
           deleted_at?: string | null
           eligibility?: string | null
@@ -1441,6 +1443,7 @@ export type Database = {
           created_by?: string | null
           csc_team?: string | null
           daily_rate?: number | null
+          date_separated?: string | null
           date_started?: string | null
           deleted_at?: string | null
           eligibility?: string | null
@@ -3138,6 +3141,7 @@ export type Database = {
         | "dtr_manager"
         | "hr_record_manager"
         | "jo_manager"
+        | "jo_editor"
         | "jo_viewer"
         | "cos_manager"
     }
@@ -3351,6 +3355,7 @@ export const Constants = {
         "dtr_manager",
         "hr_record_manager",
         "jo_manager",
+        "jo_editor",
         "jo_viewer",
         "cos_manager",
       ],

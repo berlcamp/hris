@@ -107,6 +107,7 @@ const allRoles: UserRole[] = [
   "dtr_manager",
   "cos_manager",
   "jo_manager",
+  "jo_editor",
   "jo_viewer",
   "event_attendance_officer",
   "employee",
@@ -161,10 +162,14 @@ const attendanceRoles: UserRole[] = [
   "dtr_manager",
 ];
 // Who reaches the Monthly DTR item: every role except the JO and COS module
-// roles (manager or viewer), whose reach stops at their own registry. Mirrors canAccessDtr in
+// roles (manager, editor or viewer), whose reach stops at their own registry. Mirrors canAccessDtr in
 // src/lib/auth-helpers.ts; keep the two in sync.
 const dtrRoles: UserRole[] = allRoles.filter(
-  (r) => r !== "jo_manager" && r !== "jo_viewer" && r !== "cos_manager",
+  (r) =>
+    r !== "jo_manager" &&
+    r !== "jo_editor" &&
+    r !== "jo_viewer" &&
+    r !== "cos_manager",
 );
 // The Leave & Attendance nav group must remain visible to department-scoped
 // roles for the Leave items, even though they can't see Attendance & DTR.
@@ -182,9 +187,9 @@ const cosRoles: UserRole[] = ["super_admin", "hr_admin", "cos_manager"];
 const cosTemplateRoles: UserRole[] = ["super_admin", "hr_admin"];
 // Roles that can open the Job Orders module: JO employees, Area Assignments,
 // payrolls, memoranda, special orders and signatories. jo_viewer sees every
-// item read-only; writes are gated per page. Mirrors canViewJobOrders in
+// item read-only, and jo_editor all but the JO employee details; writes are gated per page. Mirrors canViewJobOrders in
 // src/lib/auth-helpers.ts.
-const jobOrderRoles: UserRole[] = ["super_admin", "hr_admin", "jo_manager", "jo_viewer"];
+const jobOrderRoles: UserRole[] = ["super_admin", "hr_admin", "jo_manager", "jo_editor", "jo_viewer"];
 // Attendance corrections. The union of every side of the workflow —
 // requesters (department-scoped admins), reviewers, and read-only viewers —
 // because they all land on the same /attendance-corrections route, which
@@ -454,6 +459,7 @@ const roleLabels: Record<UserRole, string> = {
   dtr_manager: "DTR Manager",
   cos_manager: "COS Manager",
   jo_manager: "JO Manager",
+  jo_editor: "JO Editor",
   jo_viewer: "JO Viewer",
   event_attendance_officer: "Attendance Checker",
   employee: "Employee",
