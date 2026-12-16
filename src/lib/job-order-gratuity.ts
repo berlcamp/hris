@@ -5,9 +5,10 @@
  *
  *   daily rate × 20% × (22 × complete months + working days in partial months)
  *
- * Working days are Mon–Fri; holidays are not deducted, matching countWeekdays
- * everywhere else in this module. A month is complete when no working day was
- * missed. The wage premium is capped at ₱10,000; the gratuity cap depends on
+ * Working days are Mon–Fri. A month is complete when no working day was missed.
+ * Someone who separated before the year ended also loses every holiday in
+ * GRATUITY_HOLIDAYS that falls within their service, complete months included;
+ * for people still employed, holidays are not deducted. The wage premium is capped at ₱10,000; the gratuity cap depends on
  * the length of service within the year (GRATUITY_CAPS). No tax is deducted, so
  * the net is the two together.
  *
@@ -37,6 +38,30 @@ export const GRATUITY_CAPS = [
 /** Working days in a complete month, whatever the calendar says. */
 export const GRATUITY_DAYS_PER_MONTH = 22;
 export const GRATUITY_ROWS_PER_PAGE = 21;
+/** Non-working days HR listed for GRATUITY_YEAR; all fall on weekdays. */
+export const GRATUITY_HOLIDAYS = [
+  "2026-01-01",
+  "2026-02-17",
+  "2026-02-25",
+  "2026-03-20",
+  "2026-04-01",
+  "2026-04-02",
+  "2026-04-03",
+  "2026-04-09",
+  "2026-05-01",
+  "2026-05-27",
+  "2026-06-12",
+  "2026-07-16",
+  "2026-08-21",
+  "2026-08-31",
+  "2026-11-02",
+  "2026-11-30",
+  "2026-12-08",
+  "2026-12-24",
+  "2026-12-25",
+  "2026-12-30",
+  "2026-12-31",
+] as const;
 
 export interface GratuityEmployee {
   id: string;
@@ -59,6 +84,8 @@ export interface GratuityService {
   fullMonths: number;
   /** Mon–Fri days served in the start and separation months. */
   partialDays: number;
+  /** Holidays deducted; always 0 for someone still employed at year end. */
+  holidays: number;
   totalDays: number;
   /** Whole months from the first to the last day served; sets the cap. */
   monthsOfService: number;
@@ -128,6 +155,7 @@ export function computeGratuityService(
   const service: GratuityService = {
     fullMonths: 0,
     partialDays: 0,
+    holidays: 0,
     totalDays: 0,
     monthsOfService: 0,
   };
@@ -147,8 +175,13 @@ export function computeGratuityService(
     // Some months have 23 weekdays; a partial month never outpays a full one.
     else service.partialDays += Math.min(served, GRATUITY_DAYS_PER_MONTH);
   }
+  if (last < yearEnd) {
+    service.holidays = GRATUITY_HOLIDAYS.filter((h) => h >= first && h <= last).length;
+  }
   service.totalDays =
-    service.fullMonths * GRATUITY_DAYS_PER_MONTH + service.partialDays;
+    service.fullMonths * GRATUITY_DAYS_PER_MONTH +
+    service.partialDays -
+    service.holidays;
   service.monthsOfService = wholeMonths(first, last);
   return service;
 }
@@ -181,11 +214,11 @@ export interface GratuityComputationLine {
   amount: number;
 }
 
-/** The computation as the summary prints it: complete months, then odd days. */
+/** The computation as the summary prints it; the lines add up to the total. */
 export function gratuityComputationLines(
-  row: Pick<GratuityRow, "daily_rate" | "fullMonths" | "partialDays">,
+  row: Pick<GratuityRow, "daily_rate" | "fullMonths" | "partialDays" | "holidays">,
 ): GratuityComputationLine[] {
-  const { daily_rate: rate, fullMonths, partialDays } = row;
+  const { daily_rate: rate, fullMonths, partialDays, holidays } = row;
   const base = `${rate}*${GRATUITY_RATE * 100}%`;
   const amount = (days: number) => centavos(rate * GRATUITY_RATE * days);
   const lines: GratuityComputationLine[] = [];
@@ -203,6 +236,14 @@ export function gratuityComputationLines(
       days: partialDays,
       formula: `${base}*${partialDays}${partialDays === 1 ? "day" : "days"}`,
       amount: amount(partialDays),
+    });
+  }
+  if (holidays > 0) {
+    lines.push({
+      months: 0,
+      days: -holidays,
+      formula: `less ${holidays} ${holidays === 1 ? "holiday" : "holidays"}`,
+      amount: -amount(holidays),
     });
   }
   return lines;

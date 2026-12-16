@@ -20,7 +20,8 @@ test("complete months are 22 days; partial months count actual weekdays", () => 
   assert.deepEqual(svc("2020-02-01"), [12, 0, 264, 12]);
   // Mar 16–31, 2026 has 12 weekdays; Jun 1–10 has 8.
   assert.deepEqual(svc("2026-03-16"), [9, 12, 210, 9]);
-  assert.deepEqual(svc("2020-01-01", "2026-06-10"), [5, 8, 118, 5]);
+  // Ten holidays fall between Jan 1 and Jun 10.
+  assert.deepEqual(svc("2020-01-01", "2026-06-10"), [5, 8, 108, 5]);
   assert.deepEqual(svc("2026-03-09", "2026-03-13"), [0, 5, 5, 0]);
   // Feb 1, 2026 is a Sunday, so no working day was missed.
   assert.deepEqual(svc("2026-02-02").slice(0, 3), [11, 0, 242]);
@@ -79,7 +80,7 @@ test("records missing a date or rate are reported, not guessed at", () => {
     ["Zed", "2026-12-31", 500, 10000],
   ]);
   assert.deepEqual(p.totals, {
-    accrued: 26600, gratuity: 10000, wage_premium: 16600, net: 26600,
+    accrued: 26200, gratuity: 10000, wage_premium: 16200, net: 26200,
   });
   assert.deepEqual(p.skipped.map((s) => s.full_name), ["Inactive", "No rate", "No start"]);
 });
@@ -139,4 +140,25 @@ test("the summary shows complete months and odd days on their own lines", () => 
   ]);
   // Under the cap, the lines add up to the wage premium paid.
   assert.equal(lines[0].amount + lines[1].amount, row.wage_premium);
+});
+
+test("holidays are deducted only from people who separated", () => {
+  const p = buildGratuityPayroll([
+    emp({ full_name: "Left", daily_rate: 480, date_started: "2025-11-24", date_separated: "2026-01-30" }),
+    emp({ full_name: "Present", daily_rate: 480, date_started: "2026-12-01" }),
+  ]);
+  assert.deepEqual(p.rows.map((r) => [r.full_name, r.holidays, r.totalDays, r.wage_premium]), [
+    ["Left", 1, 21, 2016],
+    ["Present", 0, 22, 2112],
+  ]);
+  assert.deepEqual(gratuityComputationLines(p.rows[0]), [
+    { months: 1, days: 0, formula: "480*20%*22*1mo.", amount: 2112 },
+    { months: 0, days: -1, formula: "less 1 holiday", amount: -96 },
+  ]);
+});
+
+test("holidays outside the days served are not deducted", () => {
+  // Separating on Aug 20 leaves out Aug 21 and 31.
+  assert.equal(computeGratuityService("2026-08-03", "2026-08-20", 2026).holidays, 0);
+  assert.equal(computeGratuityService("2026-08-03", "2026-08-21", 2026).holidays, 1);
 });

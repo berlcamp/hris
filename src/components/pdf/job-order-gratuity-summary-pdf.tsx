@@ -3,6 +3,7 @@ import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import {
   GRATUITY_CAPS,
   GRATUITY_DAYS_PER_MONTH,
+  GRATUITY_HOLIDAYS,
   WAGE_PREMIUM_MAX,
   gratuityComputationLines,
   type GratuityPayroll,
@@ -12,7 +13,8 @@ import {
 /**
  * How each amount on the Gratuity Pay & Wage Premium payroll was computed,
  * legal portrait. Laid out after the city's 2025 "Summary for Wage Premium
- * Computation": one line for complete months, a second for partial-month days,
+ * Computation": one line for complete months, a second for partial-month days, a
+ * third for holidays deducted from someone who separated,
  * then the computed amount beside what may actually be claimed.
  */
 
@@ -171,6 +173,21 @@ function SummaryRow({ no, row, year }: { no: number; row: GratuityRow; year: num
   );
 }
 
+const MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/** "Jan 1; Feb 17, 25; Mar 20; …" */
+function holidayList(): string {
+  const byMonth = new Map<string, number[]>();
+  for (const iso of GRATUITY_HOLIDAYS) {
+    const month = MONTHS[Number(iso.slice(5, 7)) - 1];
+    byMonth.set(month, [...(byMonth.get(month) ?? []), Number(iso.slice(8, 10))]);
+  }
+  return [...byMonth].map(([m, days]) => `${m} ${days.join(", ")}`).join("; ");
+}
+
 function capLabel(index: number): string {
   const { months } = GRATUITY_CAPS[index];
   if (index === 0) return `${months} months or more`;
@@ -236,6 +253,9 @@ export function JobOrderGratuitySummaryPdf({ payroll }: { payroll: GratuityPayro
             </Text>
             <Text style={styles.note}>
               {`Only service within ${year} is counted. Gratuity Pay is for Job Orders still employed at the end of ${year}.`}
+            </Text>
+            <Text style={styles.note}>
+              {`For Job Orders who separated during ${year}, these holidays are deducted from the days worked: ${holidayList()}.`}
             </Text>
           </View>
           <Text style={{ marginTop: 24, fontSize: 9 }}>Prepared by:</Text>
