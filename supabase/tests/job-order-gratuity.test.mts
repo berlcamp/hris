@@ -1,4 +1,4 @@
-// Unit tests for the Job Order Service Gratuity Pay computation.
+// Unit tests for the Job Order Gratuity Pay & Wage Premium computation.
 // Run: npm run test:dtr
 
 import assert from "node:assert/strict";
@@ -10,53 +10,44 @@ import {
   type GratuityEmployee,
 } from "../../src/lib/job-order-gratuity.ts";
 
-const svc = (start: string, end: string | null = null) => {
-  const s = computeGratuityService(start, end, 2026);
-  return [s.fullMonths, s.partialDays, s.totalDays];
+const svc = (start: string, end: string | null = null, year = 2026) => {
+  const s = computeGratuityService(start, end, year);
+  return [s.fullMonths, s.partialMonths.map((m) => `${m.days}/${m.daysInMonth}`), s.monthsOfService];
 };
 
-test("a full year is 12 months of 22 days", () => {
-  assert.deepEqual(svc("2020-02-01"), [12, 0, 264]);
-  assert.deepEqual(svc("2026-01-01", "2026-12-31"), [12, 0, 264]);
+test("months count as complete only from the first day to the last", () => {
+  assert.deepEqual(svc("2020-02-01"), [12, [], 12]);
+  assert.deepEqual(svc("2026-03-16"), [9, ["16/31"], 9]);
+  assert.deepEqual(svc("2020-01-01", "2026-06-10"), [5, ["10/30"], 5]);
+  assert.deepEqual(svc("2026-03-09", "2026-03-13"), [0, ["5/31"], 0]);
+  // Feb 1, 2026 is a Sunday, but days served are calendar days.
+  assert.deepEqual(svc("2026-02-02"), [10, ["27/28"], 10]);
 });
 
-test("the starting month counts actual weekdays from Date Started", () => {
-  // Mar 16–31, 2026 has 12 weekdays; Apr–Dec is 9 complete months.
-  assert.deepEqual(svc("2026-03-16"), [9, 12, 210]);
+test("months of service run from date to date", () => {
+  assert.equal(svc("2026-03-16", "2026-05-15")[2], 2);
+  assert.equal(svc("2026-03-16", "2026-05-14")[2], 1);
+  assert.equal(svc("2026-01-01", "2026-04-30")[2], 4);
+  assert.equal(svc("2026-01-01", "2026-04-29")[2], 3);
+  assert.equal(svc("2026-01-31", "2026-02-28")[2], 1);
 });
 
-test("the separation month counts actual weekdays through Date Separated", () => {
-  // Jun 1–10, 2026 has 8 weekdays; Jan–May is 5 complete months.
-  assert.deepEqual(svc("2020-01-01", "2026-06-10"), [5, 8, 118]);
+test("matches the 2025 payroll this form is modelled on", () => {
+  const pay = (rate: number, start: string) => {
+    const a = computeGratuityAmounts(rate, computeGratuityService(start, null, 2025));
+    return [a.accrued, a.gratuity, a.wage_premium, a.tax, a.net];
+  };
+  assert.deepEqual(pay(20000, "2025-10-27"), [13645.16, 5000, 8645.16, 682.26, 12962.9]);
+  assert.deepEqual(pay(25000, "2025-10-01"), [19000, 6000, 13000, 950, 18050]);
+  assert.deepEqual(pay(25000, "2025-12-01"), [9000, 4000, 5000, 450, 8550]);
+  assert.deepEqual(pay(24000, "2025-08-14"), [20000, 7000, 13000, 1000, 19000]);
+  assert.deepEqual(pay(60000, "2023-05-01"), [20000, 7000, 13000, 1000, 19000]);
 });
 
-test("starting and separating in the same month counts only the days between", () => {
-  assert.deepEqual(svc("2026-03-09", "2026-03-13"), [0, 5, 5]);
-});
-
-test("a month with no weekday missed is complete", () => {
-  // Feb 1, 2026 is a Sunday.
-  assert.deepEqual(svc("2026-02-02"), [11, 0, 242]);
-});
-
-test("a partial month never exceeds 22 days", () => {
-  // July 2026 has 23 weekdays; Jul 2–31 has 22.
-  assert.deepEqual(svc("2026-07-02"), [5, 22, 132]);
-});
-
-test("monthly rate, gratuity, 10% tax and net, to the centavo", () => {
-  assert.deepEqual(computeGratuityAmounts(500, 88), {
-    monthly_rate: 11000, gratuity: 8800, tax: 880, net: 7920,
-  });
-  assert.deepEqual(computeGratuityAmounts(333.33, 7), {
-    monthly_rate: 7333.26, gratuity: 466.66, tax: 46.67, net: 419.99,
-  });
-});
-
-test("gratuity is capped at 10,000 before tax", () => {
-  assert.equal(computeGratuityAmounts(500, 100).gratuity, 10000);
-  assert.deepEqual(computeGratuityAmounts(500, 264), {
-    monthly_rate: 11000, gratuity: 10000, tax: 1000, net: 9000,
+test("below the caps, gratuity and wage premium are the same amount", () => {
+  const a = computeGratuityAmounts(11000, computeGratuityService("2026-12-01", null, 2026));
+  assert.deepEqual(a, {
+    monthly_rate: 11000, accrued: 4400, gratuity: 2200, wage_premium: 2200, tax: 220, net: 4180,
   });
 });
 
@@ -80,11 +71,11 @@ test("records missing a date or rate are reported, not guessed at", () => {
     emp({ full_name: "No rate", daily_rate: null }),
   ]);
   assert.deepEqual(p.rows.map((r) => [r.full_name, r.employed_to, r.gratuity]), [
-    ["Ann", "2026-03-31", 6600],
-    ["Zed", "2026-12-31", 10000],
+    ["Ann", "2026-03-31", 6000],
+    ["Zed", "2026-12-31", 7000],
   ]);
   assert.deepEqual(p.totals, {
-    monthly_rate: 22000, gratuity: 16600, tax: 1660, net: 14940,
+    monthly_rate: 22000, accrued: 32600, gratuity: 13000, wage_premium: 19600, tax: 1630, net: 30970,
   });
   assert.deepEqual(p.skipped.map((s) => s.full_name), ["Inactive", "No rate", "No start"]);
 });
@@ -99,12 +90,12 @@ test("the year's payrolls stand in for a missing date, and are reported", () => 
     emp({ full_name: "Working", payroll_span: span }),
   ]);
   assert.deepEqual(
-    p.rows.map((r) => [r.full_name, r.employed_from, r.employed_to, r.totalDays]),
+    p.rows.map((r) => [r.full_name, r.employed_from, r.employed_to, r.monthsOfService]),
     [
-      ["Known", "2020-01-01", "2026-01-31", 22],
-      ["Left", "2026-08-03", "2026-10-31", 66],
-      ["No start", "2026-09-01", "2026-12-31", 88],
-      ["Working", "2020-01-01", "2026-12-31", 264],
+      ["Known", "2020-01-01", "2026-01-31", 1],
+      ["Left", "2026-08-03", "2026-10-31", 2],
+      ["No start", "2026-09-01", "2026-12-31", 4],
+      ["Working", "2020-01-01", "2026-12-31", 12],
     ],
   );
   assert.deepEqual(p.estimated.map((e) => e.full_name), ["Left", "No start"]);

@@ -1,17 +1,17 @@
 /**
- * Service Gratuity Pay for Job Order personnel.
+ * Gratuity Pay & Wage Premium for Job Order personnel.
  *
- *   gratuity = daily rate × 20% × (22 × complete months + partial-month days)
+ * Both columns start from the same amount, 20% of pay for the year's service:
  *
- * "Days worked × months of service" is 22 days for each complete month in the
- * year. The month a worker starts in and the month they separate in count the
- * actual Mon–Fri days served instead. Holidays are not deducted, matching
- * countWeekdays everywhere else in this module.
+ *   complete month:  monthly rate × 20%
+ *   partial month:   monthly rate ÷ calendar days in the month × days served × 20%
  *
- * The form prints a monthly rate (daily rate × 22), so for complete months the
- * gratuity reads as monthly rate × 20% × months. The
- * gratuity is capped at ₱10,000, and the 10% tax is taken from the capped
- * amount.
+ * A month is complete only when served from its first to its last day, and days
+ * served are calendar days. The wage premium is capped at ₱13,000; the gratuity
+ * cap depends on the length of service within the year (GRATUITY_CAPS). Tax is
+ * 5% of the two together.
+ *
+ * The roster stores a daily rate, so monthly rate = daily rate × 22.
  *
  * Inactive people are included for the part of the year they worked. When the
  * roster lacks a date, the year's payrolls stand in for it: the last period
@@ -19,15 +19,20 @@
  * Started. Those rows are reported as `estimated` so HR can confirm them.
  */
 
-import { countWeekdays } from "./job-order-payroll-helpers.ts";
-
 export const GRATUITY_YEAR = 2026;
 export const GRATUITY_RATE = 0.2;
-/** The most one person may claim, before tax. */
-export const GRATUITY_MAX = 10_000;
-export const GRATUITY_TAX_RATE = 0.1;
+export const WAGE_PREMIUM_MAX = 13_000;
+/** Most gratuity by months of service in the year; first match wins. */
+export const GRATUITY_CAPS = [
+  { months: 4, max: 7_000 },
+  { months: 3, max: 6_000 },
+  { months: 2, max: 5_000 },
+  { months: 0, max: 4_000 },
+] as const;
+export const GRATUITY_TAX_RATE = 0.05;
+/** Converts the roster's daily rate into the monthly rate the form prints. */
 export const GRATUITY_DAYS_PER_MONTH = 22;
-export const GRATUITY_ROWS_PER_PAGE = 15;
+export const GRATUITY_ROWS_PER_PAGE = 21;
 
 export interface GratuityEmployee {
   id: string;
@@ -46,16 +51,19 @@ export interface PayrollSpan {
 }
 
 export interface GratuityService {
-  /** Complete months, each worth GRATUITY_DAYS_PER_MONTH. */
+  /** Months served from the first day to the last. */
   fullMonths: number;
-  /** Mon–Fri days served in the start and separation months. */
-  partialDays: number;
-  totalDays: number;
+  partialMonths: { days: number; daysInMonth: number }[];
+  /** Whole months from the first to the last day served; sets the cap. */
+  monthsOfService: number;
 }
 
 export interface GratuityAmounts {
   monthly_rate: number;
+  /** Gratuity + wage premium, the form's "Amount Accrued". */
+  accrued: number;
   gratuity: number;
+  wage_premium: number;
   tax: number;
   net: number;
 }
@@ -86,54 +94,76 @@ export interface GratuityPayroll {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/**
+ * Whole months from `from` through `to`, both served: Oct 1–Dec 31 is 3, and
+ * Oct 2–Dec 31 is 2.
+ */
+function wholeMonths(from: string, to: string): number {
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  const months = (ty - fy) * 12 + (tm - fm);
+  const lastDay = new Date(ty, tm, 0).getDate();
+  if (td === lastDay) return months + (fd === 1 ? 1 : 0);
+  return td + 1 >= fd ? months : months - 1;
+}
+
 /** Service rendered within `year`. ISO dates compare chronologically as text. */
 export function computeGratuityService(
   dateStarted: string,
   dateSeparated: string | null,
   year: number = GRATUITY_YEAR,
 ): GratuityService {
-  let fullMonths = 0;
-  let partialDays = 0;
+  const yearStart = `${year}-01-01`;
+  const yearEnd = `${year}-12-31`;
+  const first = dateStarted > yearStart ? dateStarted : yearStart;
+  const last = dateSeparated && dateSeparated < yearEnd ? dateSeparated : yearEnd;
+  const service: GratuityService = {
+    fullMonths: 0,
+    partialMonths: [],
+    monthsOfService: 0,
+  };
+  if (first > last) return service;
 
   for (let month = 1; month <= 12; month += 1) {
+    const daysInMonth = new Date(year, month, 0).getDate();
     const monthStart = `${year}-${pad(month)}-01`;
-    const monthEnd = `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
-    const from = dateStarted > monthStart ? dateStarted : monthStart;
-    const to = dateSeparated && dateSeparated < monthEnd ? dateSeparated : monthEnd;
+    const monthEnd = `${year}-${pad(month)}-${pad(daysInMonth)}`;
+    const from = first > monthStart ? first : monthStart;
+    const to = last < monthEnd ? last : monthEnd;
     if (from > to) continue;
 
-    const served = countWeekdays(from, to);
-    // Starting on Monday the 2nd misses no working day, so the month is
-    // complete even though it was not served from the 1st.
-    if (served === countWeekdays(monthStart, monthEnd)) fullMonths += 1;
-    // Some months have 23 weekdays; a partial month never outpays a full one.
-    else partialDays += Math.min(served, GRATUITY_DAYS_PER_MONTH);
+    const days = Number(to.slice(8, 10)) - Number(from.slice(8, 10)) + 1;
+    if (days === daysInMonth) service.fullMonths += 1;
+    else service.partialMonths.push({ days, daysInMonth });
   }
-
-  return {
-    fullMonths,
-    partialDays,
-    totalDays: fullMonths * GRATUITY_DAYS_PER_MONTH + partialDays,
-  };
+  service.monthsOfService = wholeMonths(first, last);
+  return service;
 }
 
 const centavos = (n: number) => Math.round(n * 100) / 100;
 
 /** Each amount is rounded, so the printed rows add up to the printed totals. */
 export function computeGratuityAmounts(
-  dailyRate: number,
-  totalDays: number,
+  monthlyRate: number,
+  service: GratuityService,
 ): GratuityAmounts {
-  const gratuity = Math.min(
-    centavos(dailyRate * GRATUITY_RATE * totalDays),
-    GRATUITY_MAX,
+  const months = service.partialMonths.reduce(
+    (sum, m) => sum + m.days / m.daysInMonth,
+    service.fullMonths,
   );
-  const tax = centavos(gratuity * GRATUITY_TAX_RATE);
+  const earned = centavos(monthlyRate * GRATUITY_RATE * months);
+  const cap = GRATUITY_CAPS.find((c) => service.monthsOfService >= c.months)!;
+  const gratuity = Math.min(earned, cap.max);
+  const wagePremium = Math.min(earned, WAGE_PREMIUM_MAX);
+  const accrued = centavos(gratuity + wagePremium);
+  const tax = centavos(accrued * GRATUITY_TAX_RATE);
   return {
-    monthly_rate: centavos(dailyRate * GRATUITY_DAYS_PER_MONTH),
+    monthly_rate: monthlyRate,
+    accrued,
     gratuity,
+    wage_premium: wagePremium,
     tax,
-    net: centavos(gratuity - tax),
+    net: centavos(accrued - tax),
   };
 }
 
@@ -167,7 +197,7 @@ export function buildGratuityPayroll(
     }
 
     const service = computeGratuityService(started, separated, year);
-    if (service.totalDays === 0) continue;
+    if (service.fullMonths === 0 && service.partialMonths.length === 0) continue;
 
     const notes: string[] = [];
     if (!e.date_started) notes.push(`From ${started}`);
@@ -185,7 +215,10 @@ export function buildGratuityPayroll(
           ? separated
           : `${year}-12-31`,
       ...service,
-      ...computeGratuityAmounts(e.daily_rate, service.totalDays),
+      ...computeGratuityAmounts(
+        centavos(e.daily_rate * GRATUITY_DAYS_PER_MONTH),
+        service,
+      ),
     });
   }
 
@@ -204,7 +237,9 @@ export function sumGratuity(rows: GratuityAmounts[]): GratuityAmounts {
     rows.reduce((s, r) => s + Math.round(r[key] * 100), 0) / 100;
   return {
     monthly_rate: sum("monthly_rate"),
+    accrued: sum("accrued"),
     gratuity: sum("gratuity"),
+    wage_premium: sum("wage_premium"),
     tax: sum("tax"),
     net: sum("net"),
   };

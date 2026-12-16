@@ -2,23 +2,18 @@ import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 
 import {
   GRATUITY_ROWS_PER_PAGE,
-  GRATUITY_TAX_RATE,
   sumGratuity,
   type GratuityAmounts,
   type GratuityPayroll,
   type GratuityRow,
 } from "@/lib/job-order-gratuity";
-import type {
-  JobOrderSignatories,
-  JobOrderSignatory,
-} from "@/lib/job-order-signatories";
+import type { JobOrderSignatories } from "@/lib/job-order-signatories";
 
 /**
- * Service Gratuity Pay payroll for Job Order personnel, legal landscape.
+ * Gratuity Pay & Wage Premium payroll for Job Order personnel, legal landscape.
  *
- * Laid out after the Contract of Service payroll (generateCosPayrollPrint):
- * same title block, acknowledgement, accountant and three certifications. The
- * names come from Job Orders → Signatories.
+ * Laid out after the city's 2025 Contract of Service "Gratuity Pay & Wage
+ * Premium" payroll. The names come from Job Orders → Signatories.
  */
 
 const LINE = 0.75;
@@ -27,65 +22,73 @@ const BORDER = { borderColor: "#000", borderStyle: "solid" } as const;
 const styles = StyleSheet.create({
   page: {
     paddingTop: 20,
-    paddingBottom: 28,
+    paddingBottom: 24,
     paddingHorizontal: 22,
     fontFamily: "Helvetica",
     fontSize: 8.5,
     color: "#000",
   },
-  title: { fontFamily: "Helvetica-Bold", fontSize: 12, textAlign: "center", lineHeight: 1.25 },
+  title: {
+    fontFamily: "Helvetica-Bold",
+    fontSize: 11.5,
+    textAlign: "center",
+    textDecoration: "underline",
+    lineHeight: 1.25,
+  },
   ack: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: 4,
+    alignItems: "flex-end",
     marginBottom: 5,
   },
-  ackText: { width: 290, fontSize: 7 },
-  accountantName: { fontFamily: "Helvetica-Bold", fontSize: 8.5, textAlign: "right" },
-  accountantPosition: { fontFamily: "Helvetica-Oblique", fontSize: 7.5, textAlign: "right" },
-  table: { ...BORDER, borderTopWidth: LINE, borderLeftWidth: LINE },
-  // Fixed, not minimum, heights: 15 rows, both totals and the signatories fit
-  // the sheet, so a wrapped name can never push the signatories onto a page of
-  // their own. A row holds two lines.
-  headRow: { flexDirection: "row", height: 34, backgroundColor: "#e5e7eb" },
-  row: { flexDirection: "row", height: 22 },
-  totalRow: {
-    flexDirection: "row",
-    height: 19,
+  ackText: { fontFamily: "Helvetica-Bold", fontSize: 7.5 },
+  accountant: { width: 220, alignItems: "center", marginBottom: 8 },
+  accountantName: {
     fontFamily: "Helvetica-Bold",
-    backgroundColor: "#f3f4f6",
+    fontSize: 9,
+    textDecoration: "underline",
   },
+  table: { ...BORDER, borderTopWidth: LINE, borderLeftWidth: LINE },
+  // Fixed, not minimum, heights: 21 rows, both totals and the signatories fit
+  // the sheet, so the signatories can never land on a page of their own.
+  headRow: { flexDirection: "row", height: 28 },
+  row: { flexDirection: "row", height: 14.5 },
+  totalRow: { flexDirection: "row", height: 14.5, fontFamily: "Helvetica-Bold" },
   cell: {
     ...BORDER,
     borderRightWidth: LINE,
     borderBottomWidth: LINE,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
+    paddingHorizontal: 3,
     justifyContent: "center",
   },
-  subHead: { flexDirection: "row", height: 17 },
   headText: { fontFamily: "Helvetica-Bold", fontSize: 8, textAlign: "center" },
   // fontSize is repeated here on purpose: lineHeight resolves against this
   // style's own size (default 18), and maxLines then drops text that overflows.
-  bodyText: { fontSize: 8.5, lineHeight: 1.05, maxLines: 2, textOverflow: "ellipsis" },
+  bodyText: { fontSize: 8.5, lineHeight: 1.05, maxLines: 1, textOverflow: "ellipsis" },
+  pesoCell: { flexDirection: "row", justifyContent: "space-between" },
   signatories: {
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingHorizontal: 70,
-    marginTop: 10,
+    paddingHorizontal: 16,
+    marginTop: 6,
   },
-  signatory: { width: 190, alignItems: "center" },
-  certification: { fontSize: 7, textAlign: "center", height: 46 },
-  signatoryName: {
+  signatoryColumn: { width: 250 },
+  signature: {
     ...BORDER,
-    fontFamily: "Helvetica-Bold",
     borderBottomWidth: LINE,
-    width: 170,
-    paddingBottom: 2,
+    fontFamily: "Helvetica-Bold",
     textAlign: "center",
+    paddingBottom: 2,
   },
-  signatoryPosition: { fontSize: 7.5, marginTop: 2 },
-  pageNumber: { position: "absolute", bottom: 12, right: 22, fontSize: 7.5 },
+  signatoryPosition: {
+    fontFamily: "Helvetica-Oblique",
+    fontSize: 8,
+    textAlign: "center",
+    marginTop: 1,
+  },
+  fundsLine: { flexDirection: "row", marginTop: 7 },
+  fundsBlank: { ...BORDER, borderBottomWidth: LINE, flexGrow: 1 },
+  pageNumber: { position: "absolute", bottom: 10, right: 22, fontSize: 7.5 },
 });
 
 type Align = "left" | "center" | "right";
@@ -96,29 +99,34 @@ const noHyphens = (word: string) => [word];
 const money = (n: number) =>
   n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** "2026-03-05" → "03/05/2026". */
-const date = (iso: string) =>
-  `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
+/** "2026-03-05" → "3/5/2026". */
+const date = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${m}/${d}/${y}`;
+};
 
 // Points; with the table's left border these fill the 964pt between margins.
 const W = {
-  no: 30,
-  name: 215,
-  designation: 85,
-  date: 68,
-  monthly_rate: 84,
-  gratuity: 92,
-  tax: 84,
-  net: 94,
-  signature: 113,
+  no: 24,
+  name: 150,
+  designation: 72,
+  date: 50,
+  monthly_rate: 70,
+  accrued: 76,
+  gratuity: 76,
+  wage_premium: 76,
+  blank: 26,
+  tax: 64,
+  net: 76,
+  cash: 56,
+  signature: 73,
 } as const;
-const LABEL_WIDTH = W.no + W.name + W.designation + W.date * 2;
 
-function HeadCell({ width, children }: { width: number; children: string }) {
+function HeadCell({ width, children }: { width: number; children?: string }) {
   return (
     <View style={[styles.cell, { width }]}>
       <Text style={styles.headText} hyphenationCallback={noHyphens}>
-        {children}
+        {children ?? ""}
       </Text>
     </View>
   );
@@ -145,58 +153,84 @@ function Cell({
   );
 }
 
+/** An amount, with the form's "P" at the left edge of first and total rows. */
+function Money({ width, value, peso }: { width: number; value: number; peso: boolean }) {
+  return (
+    <View style={[styles.cell, { width }]}>
+      <View style={styles.pesoCell}>
+        <Text style={styles.bodyText}>{peso ? "P" : ""}</Text>
+        <Text style={styles.bodyText}>{money(value)}</Text>
+      </View>
+    </View>
+  );
+}
+
 function TableHead() {
   return (
     <View style={styles.headRow}>
       <HeadCell width={W.no}>No.</HeadCell>
-      <HeadCell width={W.name}>Name</HeadCell>
+      <HeadCell width={W.name}>NAME</HeadCell>
       <HeadCell width={W.designation}>Designation</HeadCell>
-      <View style={{ width: W.date * 2 }}>
-        <View style={styles.subHead}>
-          <HeadCell width={W.date * 2}>Start of Employment</HeadCell>
-        </View>
-        <View style={styles.subHead}>
-          <HeadCell width={W.date}>From</HeadCell>
-          <HeadCell width={W.date}>To</HeadCell>
-        </View>
-      </View>
+      <HeadCell width={W.date * 2}>Start of Employment</HeadCell>
       <HeadCell width={W.monthly_rate}>Monthly Rate</HeadCell>
+      <HeadCell width={W.accrued}>Amount Accrued</HeadCell>
       <HeadCell width={W.gratuity}>Gratuity Pay</HeadCell>
-      <HeadCell width={W.tax}>{`Tax (${GRATUITY_TAX_RATE * 100}%)`}</HeadCell>
+      <HeadCell width={W.wage_premium}>Wage Premium</HeadCell>
+      <HeadCell width={W.blank} />
+      <HeadCell width={W.tax}>TAX</HeadCell>
       <HeadCell width={W.net}>Net Amount Due</HeadCell>
+      <HeadCell width={W.cash}>Amount Paid in Cash</HeadCell>
       <HeadCell width={W.no}>No.</HeadCell>
-      <HeadCell width={W.signature}>Signature of Payee</HeadCell>
+      <HeadCell width={W.signature}>Signature of PAYEE</HeadCell>
     </View>
+  );
+}
+
+/** The amount columns, shared by employee and total rows. */
+function AmountCells({ amounts, peso }: { amounts: GratuityAmounts; peso: boolean }) {
+  return (
+    <>
+      <Money width={W.accrued} value={amounts.accrued} peso={peso} />
+      <Money width={W.gratuity} value={amounts.gratuity} peso={peso} />
+      <Money width={W.wage_premium} value={amounts.wage_premium} peso={peso} />
+      <Cell width={W.blank} />
+      <Money width={W.tax} value={amounts.tax} peso={peso} />
+      <Money width={W.net} value={amounts.net} peso={peso} />
+      <Cell width={W.cash} />
+    </>
   );
 }
 
 function TotalRow({ label, totals }: { label: string; totals: GratuityAmounts }) {
   return (
     <View style={styles.totalRow}>
-      <Cell width={LABEL_WIDTH} align="right">{label}</Cell>
-      <Cell width={W.monthly_rate} align="right">{money(totals.monthly_rate)}</Cell>
-      <Cell width={W.gratuity} align="right">{money(totals.gratuity)}</Cell>
-      <Cell width={W.tax} align="right">{money(totals.tax)}</Cell>
-      <Cell width={W.net} align="right">{money(totals.net)}</Cell>
-      <Cell width={W.no + W.signature} />
+      <Cell width={W.no} />
+      <Cell width={W.name} align="left">{label}</Cell>
+      <Cell width={W.designation} />
+      <Cell width={W.date} />
+      <Cell width={W.date} />
+      <Cell width={W.monthly_rate} />
+      <AmountCells amounts={totals} peso />
+      <Cell width={W.no} />
+      <Cell width={W.signature} />
     </View>
   );
 }
 
-function Signatory({
-  certification,
-  person,
+function Signature({
+  name,
+  position,
+  space,
 }: {
-  certification: string;
-  person: JobOrderSignatory;
+  name: string;
+  position: string;
+  /** Room above the line for the signature itself. */
+  space: number;
 }) {
   return (
-    <View style={styles.signatory}>
-      <Text style={styles.certification} hyphenationCallback={noHyphens}>
-        {certification}
-      </Text>
-      <Text style={styles.signatoryName}>{person.name}</Text>
-      <Text style={styles.signatoryPosition}>{person.position}</Text>
+    <View style={{ marginTop: space }}>
+      <Text style={styles.signature}>{name}</Text>
+      <Text style={styles.signatoryPosition}>{position}</Text>
     </View>
   );
 }
@@ -212,24 +246,30 @@ export function JobOrderGratuityPdf({
   for (let i = 0; i < payroll.rows.length; i += GRATUITY_ROWS_PER_PAGE) {
     pages.push(payroll.rows.slice(i, i + GRATUITY_ROWS_PER_PAGE));
   }
-  const accountant = signatories.payroll_accountant;
+  const {
+    city_mayor: mayor,
+    payroll_accountant: accountant,
+    payroll_treasurer: treasurer,
+  } = signatories;
 
   return (
-    <Document title={`${payroll.year} Service Gratuity Pay Payroll - Job Order`}>
+    <Document title={`${payroll.year} Gratuity Pay & Wage Premium Payroll - Job Order`}>
       {pages.map((rows, pageIndex) => (
         <Page key={pageIndex} size="LEGAL" orientation="landscape" style={styles.page}>
           <Text style={styles.title}>JOB ORDER PAYROLL</Text>
-          <Text style={styles.title}>OFFICE OF THE CITY MAYOR</Text>
-          <Text style={styles.title}>GRATUITY PAY {payroll.year}</Text>
+          <Text style={styles.title}>OFFICE OF THE CITY MAYOR LGU-OZAMIZ CITY</Text>
+          <Text style={[styles.title, { marginTop: 8 }]}>
+            {`GRATUITY PAY & WAGE PREMIUM ${payroll.year}`}
+          </Text>
 
           <View style={styles.ack}>
             <Text style={styles.ackText} hyphenationCallback={noHyphens}>
-              We Acknowledge receipt of the sum shown opposite our names as full
+              We acknowledge receipt of the sum shown opposite our names as full
               compensation for services rendered for the period stated:
             </Text>
-            <View style={{ alignItems: "flex-end" }}>
+            <View style={styles.accountant}>
               <Text style={styles.accountantName}>{accountant.name}</Text>
-              <Text style={styles.accountantPosition}>{accountant.position}</Text>
+              <Text>{accountant.position}</Text>
             </View>
           </View>
 
@@ -244,40 +284,48 @@ export function JobOrderGratuityPdf({
                   {/* The registry has no designation; the Daily Wages form
                       prints the same constant. */}
                   <Cell width={W.designation}>JOB ORDER</Cell>
-                  <Cell width={W.date}>{date(r.employed_from)}</Cell>
-                  <Cell width={W.date}>
+                  <Cell width={W.date} align="right">{date(r.employed_from)}</Cell>
+                  <Cell width={W.date} align="left">
                     {r.employed_to === `${payroll.year}-12-31`
                       ? "Present"
                       : date(r.employed_to)}
                   </Cell>
-                  <Cell width={W.monthly_rate} align="right">{money(r.monthly_rate)}</Cell>
-                  <Cell width={W.gratuity} align="right">{money(r.gratuity)}</Cell>
-                  <Cell width={W.tax} align="right">{money(r.tax)}</Cell>
-                  <Cell width={W.net} align="right">{money(r.net)}</Cell>
+                  <Money width={W.monthly_rate} value={r.monthly_rate} peso={i === 0} />
+                  <AmountCells amounts={r} peso={i === 0} />
                   <Cell width={W.no}>{no}</Cell>
                   <Cell width={W.signature} />
                 </View>
               );
             })}
-            <TotalRow label="Sub Total" totals={sumGratuity(rows)} />
+            <TotalRow label="TOTAL" totals={sumGratuity(rows)} />
             {pageIndex === pages.length - 1 && (
-              <TotalRow label="Grand Total" totals={payroll.totals} />
+              <TotalRow label="GRAND TOTAL" totals={payroll.totals} />
             )}
           </View>
 
           <View style={styles.signatories} wrap={false}>
-            <Signatory
-              certification="CERTIFIED: Service have been duly rendered as stated:"
-              person={signatories.city_mayor}
-            />
-            <Signatory
-              certification="CERTIFIED: Funds available in the amount of P"
-              person={signatories.payroll_treasurer}
-            />
-            <Signatory
-              certification="CERTIFIED: Each employee whose name appears above has been paid the amount indicated opposite his/her name."
-              person={signatories.city_administrator}
-            />
+            <View style={styles.signatoryColumn}>
+              <Text>CERTIFIED: Services have been duly rendered as stated</Text>
+              <Signature name={mayor.name} position={mayor.position} space={12} />
+              <View style={styles.fundsLine}>
+                <Text>CERTIFIED: Funds available in the amount of P</Text>
+                <View style={styles.fundsBlank} />
+              </View>
+              <Signature
+                name={treasurer.name}
+                position="(Name & Signature of Treasurer)"
+                space={14}
+              />
+            </View>
+            <View style={styles.signatoryColumn}>
+              <Text>Approved for Payment:</Text>
+              <Signature name={mayor.name} position={mayor.position} space={12} />
+              <Text style={{ marginTop: 5 }} hyphenationCallback={noHyphens}>
+                CERTIFIED: Each employee whose name appears above has been paid the
+                amount indicated opposite his/her name
+              </Text>
+              <Signature name=" " position="Disbursing Officer" space={6} />
+            </View>
           </View>
           <Text
             style={styles.pageNumber}

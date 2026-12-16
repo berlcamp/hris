@@ -277,7 +277,7 @@ export async function getJobOrderSssContributionsForMonth(
 }
 
 /**
- * The year's Service Gratuity Pay payroll, computed from the roster as it
+ * The year's Gratuity Pay & Wage Premium payroll, computed from the roster as it
  * stands now. Read-only: nothing is saved.
  */
 export async function getJobOrderGratuityPayroll(): Promise<{

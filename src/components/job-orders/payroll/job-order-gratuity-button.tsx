@@ -48,7 +48,7 @@ function NoteList({
 }
 
 /**
- * Downloads the Service Gratuity Pay payroll as a PDF. Nothing is stored: it
+ * Downloads the Gratuity Pay & Wage Premium payroll as a PDF. Nothing is stored: it
  * is computed from the roster on every click. Records with missing details are
  * listed afterwards: those left off, and those paid on a payroll-derived date.
  */
@@ -71,7 +71,7 @@ export function JobOrderGratuityButton() {
       }
 
       if (payroll.rows.length === 0) {
-        toast.error("No Job Order employee has gratuity pay to compute.");
+        toast.error("No Job Order employee has gratuity pay or wage premium to compute.");
       } else {
         // Loaded on demand: the PDF renderer is large and most visits to this
         // page never need it.
@@ -85,11 +85,11 @@ export function JobOrderGratuityButton() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `JO_Service_Gratuity_Pay_Payroll_${payroll.year}.pdf`;
+        a.download = `JO_Gratuity_Pay_Wage_Premium_Payroll_${payroll.year}.pdf`;
         a.click();
         URL.revokeObjectURL(url);
         toast.success(
-          `Generated gratuity pay for ${payroll.rows.length} Job Order employees.`,
+          `Generated gratuity pay and wage premium for ${payroll.rows.length} Job Order employees.`,
         );
       }
 
@@ -111,7 +111,7 @@ export function JobOrderGratuityButton() {
         ) : (
           <Download className="h-4 w-4" />
         )}
-        Generate {GRATUITY_YEAR} Service Gratuity Pay Payroll
+        Generate {GRATUITY_YEAR} Gratuity Pay &amp; Wage Premium Payroll
       </Button>
       <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
         <DialogContent className="sm:max-w-lg">
