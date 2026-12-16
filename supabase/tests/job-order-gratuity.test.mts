@@ -32,22 +32,22 @@ test("months of service run from date to date", () => {
   assert.equal(svc("2026-01-31", "2026-02-28")[2], 1);
 });
 
-test("matches the 2025 payroll this form is modelled on", () => {
+test("matches the 2025 payroll this form is modelled on, before its tax", () => {
   const pay = (rate: number, start: string) => {
     const a = computeGratuityAmounts(rate, computeGratuityService(start, null, 2025));
-    return [a.accrued, a.gratuity, a.wage_premium, a.tax, a.net];
+    return [a.accrued, a.gratuity, a.wage_premium, a.net];
   };
-  assert.deepEqual(pay(20000, "2025-10-27"), [13645.16, 5000, 8645.16, 682.26, 12962.9]);
-  assert.deepEqual(pay(25000, "2025-10-01"), [19000, 6000, 13000, 950, 18050]);
-  assert.deepEqual(pay(25000, "2025-12-01"), [9000, 4000, 5000, 450, 8550]);
-  assert.deepEqual(pay(24000, "2025-08-14"), [20000, 7000, 13000, 1000, 19000]);
-  assert.deepEqual(pay(60000, "2023-05-01"), [20000, 7000, 13000, 1000, 19000]);
+  assert.deepEqual(pay(20000, "2025-10-27"), [13645.16, 5000, 8645.16, 13645.16]);
+  assert.deepEqual(pay(25000, "2025-10-01"), [19000, 6000, 13000, 19000]);
+  assert.deepEqual(pay(25000, "2025-12-01"), [9000, 4000, 5000, 9000]);
+  assert.deepEqual(pay(24000, "2025-08-14"), [20000, 7000, 13000, 20000]);
+  assert.deepEqual(pay(60000, "2023-05-01"), [20000, 7000, 13000, 20000]);
 });
 
 test("below the caps, gratuity and wage premium are the same amount", () => {
   const a = computeGratuityAmounts(11000, computeGratuityService("2026-12-01", null, 2026));
   assert.deepEqual(a, {
-    monthly_rate: 11000, accrued: 4400, gratuity: 2200, wage_premium: 2200, tax: 220, net: 4180,
+    monthly_rate: 11000, accrued: 4400, gratuity: 2200, wage_premium: 2200, net: 4400,
   });
 });
 
@@ -75,7 +75,7 @@ test("records missing a date or rate are reported, not guessed at", () => {
     ["Zed", "2026-12-31", 7000],
   ]);
   assert.deepEqual(p.totals, {
-    monthly_rate: 22000, accrued: 32600, gratuity: 13000, wage_premium: 19600, tax: 1630, net: 30970,
+    monthly_rate: 22000, accrued: 32600, gratuity: 13000, wage_premium: 19600, net: 32600,
   });
   assert.deepEqual(p.skipped.map((s) => s.full_name), ["Inactive", "No rate", "No start"]);
 });

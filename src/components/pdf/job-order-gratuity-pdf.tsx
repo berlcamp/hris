@@ -116,10 +116,9 @@ const W = {
   gratuity: 76,
   wage_premium: 76,
   blank: 26,
-  tax: 64,
   net: 76,
   cash: 56,
-  signature: 73,
+  signature: 137,
 } as const;
 
 function HeadCell({ width, children }: { width: number; children?: string }) {
@@ -177,7 +176,6 @@ function TableHead() {
       <HeadCell width={W.gratuity}>Gratuity Pay</HeadCell>
       <HeadCell width={W.wage_premium}>Wage Premium</HeadCell>
       <HeadCell width={W.blank} />
-      <HeadCell width={W.tax}>TAX</HeadCell>
       <HeadCell width={W.net}>Net Amount Due</HeadCell>
       <HeadCell width={W.cash}>Amount Paid in Cash</HeadCell>
       <HeadCell width={W.no}>No.</HeadCell>
@@ -194,7 +192,6 @@ function AmountCells({ amounts, peso }: { amounts: GratuityAmounts; peso: boolea
       <Money width={W.gratuity} value={amounts.gratuity} peso={peso} />
       <Money width={W.wage_premium} value={amounts.wage_premium} peso={peso} />
       <Cell width={W.blank} />
-      <Money width={W.tax} value={amounts.tax} peso={peso} />
       <Money width={W.net} value={amounts.net} peso={peso} />
       <Cell width={W.cash} />
     </>

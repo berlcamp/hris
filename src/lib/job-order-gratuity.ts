@@ -8,8 +8,8 @@
  *
  * A month is complete only when served from its first to its last day, and days
  * served are calendar days. The wage premium is capped at ₱13,000; the gratuity
- * cap depends on the length of service within the year (GRATUITY_CAPS). Tax is
- * 5% of the two together.
+ * cap depends on the length of service within the year (GRATUITY_CAPS).
+ * No tax is deducted, so the net is the two together.
  *
  * The roster stores a daily rate, so monthly rate = daily rate × 22.
  *
@@ -29,7 +29,6 @@ export const GRATUITY_CAPS = [
   { months: 2, max: 5_000 },
   { months: 0, max: 4_000 },
 ] as const;
-export const GRATUITY_TAX_RATE = 0.05;
 /** Converts the roster's daily rate into the monthly rate the form prints. */
 export const GRATUITY_DAYS_PER_MONTH = 22;
 export const GRATUITY_ROWS_PER_PAGE = 21;
@@ -64,7 +63,6 @@ export interface GratuityAmounts {
   accrued: number;
   gratuity: number;
   wage_premium: number;
-  tax: number;
   net: number;
 }
 
@@ -156,14 +154,12 @@ export function computeGratuityAmounts(
   const gratuity = Math.min(earned, cap.max);
   const wagePremium = Math.min(earned, WAGE_PREMIUM_MAX);
   const accrued = centavos(gratuity + wagePremium);
-  const tax = centavos(accrued * GRATUITY_TAX_RATE);
   return {
     monthly_rate: monthlyRate,
     accrued,
     gratuity,
     wage_premium: wagePremium,
-    tax,
-    net: centavos(accrued - tax),
+    net: accrued,
   };
 }
 
@@ -240,7 +236,6 @@ export function sumGratuity(rows: GratuityAmounts[]): GratuityAmounts {
     accrued: sum("accrued"),
     gratuity: sum("gratuity"),
     wage_premium: sum("wage_premium"),
-    tax: sum("tax"),
     net: sum("net"),
   };
 }
