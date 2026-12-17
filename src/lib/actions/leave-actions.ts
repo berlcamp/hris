@@ -765,15 +765,6 @@ export async function createLeaveApplication(input: {
     if (dateError) return { error: dateError };
   }
 
-  // Credits are counted per year and a leave is charged to its start date's
-  // year, so a leave may not run into the next year: file one per year.
-  const yearError = crossYearLeaveError(
-    input.leave_dates && input.leave_dates.length > 0
-      ? input.leave_dates
-      : [input.start_date, input.end_date],
-  );
-  if (yearError) return { error: yearError };
-
   const supabase = createAdminClient();
   const year = leaveYearOf(input.start_date);
 
@@ -786,6 +777,18 @@ export async function createLeaveApplication(input: {
     .select("code, name")
     .eq("id", input.leave_type_id)
     .single();
+
+  // Credits are counted per year and a leave is charged to its start date's
+  // year, so a leave may not run into the next year: file one per year. SLBW
+  // is the exception (CROSS_YEAR_LEAVE_CODES): one case, charged whole to
+  // the start date's year.
+  const yearError = crossYearLeaveError(
+    input.leave_dates && input.leave_dates.length > 0
+      ? input.leave_dates
+      : [input.start_date, input.end_date],
+    leaveType?.code,
+  );
+  if (yearError) return { error: yearError };
 
   // Look up current balance to split the application into paid days vs LWOP.
   // VL and SL may go beyond the balance — the excess is leave without pay and

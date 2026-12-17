@@ -58,10 +58,23 @@ export function datesInYear(dates: readonly string[], year: number): string[] {
 }
 
 /**
- * Error for a leave whose dates run into another year, or null. Credits are
- * counted per year, so such a leave must be filed as one application per year.
+ * Leave types filed as one continuous application even when the dates run into
+ * the next year, charged whole to the start date's year. Special Leave Benefits
+ * for Women is granted per case (e.g. a Dec 2026 – Jan 2027 recovery), not per
+ * year, so the case's credits cover all of it.
  */
-export function crossYearLeaveError(dates: readonly string[]): string | null {
+export const CROSS_YEAR_LEAVE_CODES: ReadonlySet<string> = new Set(["SLBW"]);
+
+/**
+ * Error for a leave whose dates run into another year, or null. Credits are
+ * counted per year, so such a leave must be filed as one application per year,
+ * except for CROSS_YEAR_LEAVE_CODES.
+ */
+export function crossYearLeaveError(
+  dates: readonly string[],
+  code?: string | null,
+): string | null {
+  if (code && CROSS_YEAR_LEAVE_CODES.has(code)) return null;
   const years = leaveYears(dates);
   if (years.length < 2) return null;
   const parts = years.map((y) => {

@@ -70,3 +70,13 @@ test("datesInYear keeps one year's dates, sorted", () => {
     ["2027-01-04", "2027-01-05"],
   );
 });
+
+test("SLBW may run into the next year as one application", () => {
+  const dates = ["2026-12-28", "2026-12-29", "2027-01-04", "2027-01-05"];
+  assert.equal(crossYearLeaveError(dates, "SLBW"), null);
+  // Charged whole to the start date's year.
+  assert.equal(creditYearFor(dates, "2026-12-17"), 2026);
+  // Other types still split at the year boundary.
+  assert.ok(crossYearLeaveError(dates, "VL"));
+  assert.ok(crossYearLeaveError(dates, null));
+});

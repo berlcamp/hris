@@ -136,8 +136,9 @@ export function LeaveApplicationForm({
   const today = manilaToday();
   const creditYear = creditYearFor(leaveDateStrings, today);
   const creditsProjected = isProjectedYear(creditYear, today);
-  // A leave may not run into another year: one application per year.
-  const yearError = crossYearLeaveError(leaveDateStrings);
+  // A leave may not run into another year: one application per year. SLBW is
+  // the exception: one continuous case, charged to the start date's year.
+  const yearError = crossYearLeaveError(leaveDateStrings, selectedLeaveType?.code);
   const selectedYears = leaveYears(leaveDateStrings);
   const keepOnlyYear = (year: number) => {
     setSelectedDates((prev) => prev.filter((d) => leaveYearOf(format(d, "yyyy-MM-dd")) === year));

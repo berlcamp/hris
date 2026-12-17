@@ -150,3 +150,35 @@ test("Special Leave Benefits for Women is per case: never seeded, usable once HR
   assert.deepEqual(await balance("SLBW"), { total: 30, used: 10, balance: 20 });
   assert.deepEqual(await balance("VL"), vlBefore);
 });
+
+test("an SLBW leave running into the next year is charged whole to its start year", async () => {
+  // Runs after the per-case test above, which leaves 20 days of SLBW.
+  const before = await balance("SLBW");
+  const dates = [`${YEAR}-12-28`, `${YEAR}-12-29`, `${YEAR + 1}-01-03`, `${YEAR + 1}-01-04`];
+  const { error } = await admin.from("leave_applications").insert({
+    employee_id: EMP,
+    leave_type_id: typeId.SLBW,
+    start_date: dates[0],
+    end_date: dates[dates.length - 1],
+    days_applied: dates.length,
+    days_with_pay: dates.length,
+    leave_dates: dates,
+    status: "approved",
+  });
+  assert.equal(error, null);
+  assert.deepEqual(await balance("SLBW"), {
+    total: before.total,
+    used: before.used + 4,
+    balance: before.balance - 4,
+  });
+
+  // Nothing lands on the next year's SLBW.
+  const { data: next, error: nextErr } = await admin.rpc("projected_leave_balances", {
+    p_employee_id: EMP,
+    p_year: YEAR + 1,
+  });
+  assert.equal(nextErr, null);
+  const slbw = (next as { leave_type_id: string; used_credits: number }[])
+    .find((r) => r.leave_type_id === typeId.SLBW);
+  assert.equal(Number(slbw?.used_credits ?? 0), 0);
+});
