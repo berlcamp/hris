@@ -29,6 +29,7 @@ import {
 } from "@/lib/job-order-payroll-repo";
 import {
   buildGratuityPayroll,
+  GRATUITY_EXCLUDED_IDS,
   GRATUITY_YEAR,
   type GratuityPayroll,
 } from "@/lib/job-order-gratuity";
@@ -287,7 +288,9 @@ export async function getJobOrderGratuityPayroll(): Promise<{
   const user = await getCurrentUser();
   if (!canViewJobOrders(user?.roles)) return { payroll: null, error: "Unauthorized" };
 
-  const employees = await loadGratuityEmployees(createAdminClient(), GRATUITY_YEAR);
+  const employees = (
+    await loadGratuityEmployees(createAdminClient(), GRATUITY_YEAR)
+  ).filter((e) => !GRATUITY_EXCLUDED_IDS.has(e.id));
   return { payroll: buildGratuityPayroll(employees), error: null };
 }
 

@@ -64,7 +64,7 @@ export const GRATUITY_SEPARATE_PAYROLL_IDS: ReadonlySet<string> = new Set([
   "f8038faa-947f-4bac-b2ef-d31f757d044f", // Reyes, Rechielyn B.
   "0b65f8d4-e115-4ba6-857f-d387c83d9ebb", // Tacandong, Joy S.
 ]);
-/** Job Orders left off both payrolls; the computation summary still lists them. */
+/** Job Orders left off both payrolls and the computation summary. */
 export const GRATUITY_EXCLUDED_IDS: ReadonlySet<string> = new Set([
   "fbfa61d3-966d-4902-9408-deb33d562279", // Villacorta, Joville Jethro S.
 ]);
@@ -347,19 +347,17 @@ export function buildGratuityPayroll(
 /**
  * Splits a payroll in two: the separate payroll, printed without the LandBank
  * column, takes the people in `ids` and everyone who separated before the year
- * ended (not "Present"); the main payroll takes the rest. People in `excluded`
- * are on neither. Each part has its own totals and its own records to review.
+ * ended (not "Present"); the main payroll takes the rest. Each part has its own
+ * totals and its own records to review.
  */
 export function splitGratuityPayroll(
   payroll: GratuityPayroll,
   ids: ReadonlySet<string> = GRATUITY_SEPARATE_PAYROLL_IDS,
-  excluded: ReadonlySet<string> = GRATUITY_EXCLUDED_IDS,
 ): { main: GratuityPayroll; separate: GratuityPayroll } {
   const present = new Map(payroll.rows.map((r) => [r.id, r.present]));
   // A skipped record has no row, so only the list can place it.
   const isSeparate = (id: string) => ids.has(id) || present.get(id) === false;
-  const inPart = (id: string, keep: boolean) =>
-    !excluded.has(id) && isSeparate(id) === keep;
+  const inPart = (id: string, keep: boolean) => isSeparate(id) === keep;
   const part = (keep: boolean): GratuityPayroll => {
     const rows = payroll.rows.filter((r) => inPart(r.id, keep));
     return {
