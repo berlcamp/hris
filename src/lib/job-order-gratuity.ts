@@ -49,9 +49,7 @@ export const GRATUITY_SEPARATE_PAYROLL_IDS: ReadonlySet<string> = new Set([
   "39898bfa-b248-4a4c-9af4-1b5281d496a7", // Espinosa, Gideon C Sr.
   "349b9e19-d1d3-470d-ad19-6cc7f88576e2", // Fernandez, Isidro H. Jr.
   "c9180726-d47e-485d-8e8c-99b51ca4d311", // Francisco, Dave P.
-  "0039c280-bac7-4dba-a390-828b300ecbae", // Montalban, Laurence L.
   "8cd06b16-9f1d-46e8-a82e-99de0d1fac1d", // Ouano, Runesh Kent A.
-  "7cc93796-49c7-40ab-a1fb-b67312104e3a", // Pasco, Gerry Mae L.
   "4a04d549-c09e-4f49-8748-58bbcc9bbd4a", // Puzon, Renerio O.
   "5b3793c6-9bbb-41ad-92bd-34d844ba4b3b", // Rabe, Ananias D., Jr.
   "be738ec1-6723-467d-84d4-eb7a9cf38ea8", // Labastida, Gomercito L. Jr.
@@ -67,6 +65,8 @@ export const GRATUITY_SEPARATE_PAYROLL_IDS: ReadonlySet<string> = new Set([
 /** Job Orders left off both payrolls and the computation summary. */
 export const GRATUITY_EXCLUDED_IDS: ReadonlySet<string> = new Set([
   "fbfa61d3-966d-4902-9408-deb33d562279", // Villacorta, Joville Jethro S.
+  "0039c280-bac7-4dba-a390-828b300ecbae", // Montalban, Laurence L.
+  "7cc93796-49c7-40ab-a1fb-b67312104e3a", // Pasco, Gerry Mae L.
 ]);
 /** Non-working days HR listed for GRATUITY_YEAR; all fall on weekdays. */
 export const GRATUITY_HOLIDAYS = [
