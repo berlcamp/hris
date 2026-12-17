@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calculator, Download, Loader2 } from "lucide-react";
+import { Calculator, Download, Loader2, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,11 @@ import {
 } from "@/components/ui/dialog";
 import { getJobOrderGratuityPayroll } from "@/lib/actions/job-order-payroll-actions";
 import { getJobOrderSignatories } from "@/lib/actions/job-order-signatory-actions";
-import { GRATUITY_YEAR, type GratuityNote } from "@/lib/job-order-gratuity";
+import {
+  GRATUITY_YEAR,
+  splitGratuityPayroll,
+  type GratuityNote,
+} from "@/lib/job-order-gratuity";
 
 function NoteList({
   title,
@@ -47,13 +51,28 @@ function NoteList({
   );
 }
 
-type GratuityDocument = "payroll" | "summary";
+type GratuityDocument = "payroll" | "separate" | "summary";
+
+const FILE_LABEL: Record<GratuityDocument, string> = {
+  payroll: "Payroll",
+  separate: "Payroll_Separate_List",
+  summary: "Computation_Summary",
+};
+
+const TOAST_LABEL: Record<GratuityDocument, string> = {
+  payroll: "payroll",
+  separate: "separate-list payroll",
+  summary: "computation summary",
+};
 
 /**
  * Downloads the Gratuity Pay & Wage Premium payroll, or the summary of how its
- * amounts were computed, as a PDF. Nothing is stored: both are computed from
- * the roster on every click. Records with missing details are
- * listed afterwards: those left off, and those paid on a payroll-derived date.
+ * amounts were computed, as a PDF. Nothing is stored: all are computed from
+ * the roster on every click. The main payroll prints LandBank account numbers
+ * and leaves out GRATUITY_SEPARATE_PAYROLL_IDS, who get a payroll of their own
+ * without that column; the summary covers everyone. Records with missing
+ * details are listed afterwards: those left off, and those paid on a
+ * payroll-derived date.
  */
 export function JobOrderGratuityButton() {
   const [loading, setLoading] = useState<GratuityDocument | null>(null);
@@ -64,14 +83,17 @@ export function JobOrderGratuityButton() {
   const handleGenerate = async (kind: GratuityDocument) => {
     setLoading(kind);
     try {
-      const [{ payroll, error }, signatories] = await Promise.all([
+      const [{ payroll: everyone, error }, signatories] = await Promise.all([
         getJobOrderGratuityPayroll(),
         getJobOrderSignatories(),
       ]);
-      if (error || !payroll) {
+      if (error || !everyone) {
         toast.error(error ?? "Could not compute the gratuity payroll.");
         return;
       }
+      const { main, separate } = splitGratuityPayroll(everyone);
+      const payroll =
+        kind === "payroll" ? main : kind === "separate" ? separate : everyone;
 
       if (payroll.rows.length === 0) {
         toast.error("No Job Order employee has gratuity pay or wage premium to compute.");
@@ -80,12 +102,16 @@ export function JobOrderGratuityButton() {
         // page never need it.
         const { pdf } = await import("@react-pdf/renderer");
         let blob: Blob;
-        if (kind === "payroll") {
+        if (kind !== "summary") {
           const { JobOrderGratuityPdf } = await import(
             "@/components/pdf/job-order-gratuity-pdf"
           );
           blob = await pdf(
-            <JobOrderGratuityPdf payroll={payroll} signatories={signatories} />,
+            <JobOrderGratuityPdf
+              payroll={payroll}
+              signatories={signatories}
+              withAtm={kind === "payroll"}
+            />,
           ).toBlob();
         } else {
           const { JobOrderGratuitySummaryPdf } = await import(
@@ -96,15 +122,11 @@ export function JobOrderGratuityButton() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `JO_Gratuity_Pay_Wage_Premium_${
-          kind === "payroll" ? "Payroll" : "Computation_Summary"
-        }_${payroll.year}.pdf`;
+        a.download = `JO_Gratuity_Pay_Wage_Premium_${FILE_LABEL[kind]}_${payroll.year}.pdf`;
         a.click();
         URL.revokeObjectURL(url);
         toast.success(
-          `Generated the ${
-            kind === "payroll" ? "payroll" : "computation summary"
-          } for ${payroll.rows.length} Job Order employees.`,
+          `Generated the ${TOAST_LABEL[kind]} for ${payroll.rows.length} Job Order employees.`,
         );
       }
 
@@ -127,6 +149,20 @@ export function JobOrderGratuityButton() {
           <Download className="h-4 w-4" />
         )}
         Generate {GRATUITY_YEAR} Gratuity Pay &amp; Wage Premium Payroll
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => handleGenerate("separate")}
+        disabled={loading !== null}
+        title="The Job Orders left out of the main payroll, printed without the LandBank column"
+      >
+        {loading === "separate" ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Users className="h-4 w-4" />
+        )}
+        {GRATUITY_YEAR} Payroll (Separate List)
       </Button>
       <Button
         size="sm"

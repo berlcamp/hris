@@ -38,6 +38,24 @@ export const GRATUITY_CAPS = [
 /** Working days in a complete month, whatever the calendar says. */
 export const GRATUITY_DAYS_PER_MONTH = 22;
 export const GRATUITY_ROWS_PER_PAGE = 21;
+/**
+ * Job Orders HR pays on a payroll of their own, printed without the LandBank
+ * column. Matched by roster id: their names carry initials and suffixes that
+ * vary from list to list.
+ */
+export const GRATUITY_SEPARATE_PAYROLL_IDS: ReadonlySet<string> = new Set([
+  "7c83690e-96fe-4af5-8433-a1e353b44a98", // Abergas, Ronie A
+  "62b34475-5be4-4906-bc31-f05d9414c7eb", // Acompañado, Welchard O.
+  "39898bfa-b248-4a4c-9af4-1b5281d496a7", // Espinosa, Gideon C Sr.
+  "349b9e19-d1d3-470d-ad19-6cc7f88576e2", // Fernandez, Isidro H. Jr.
+  "c9180726-d47e-485d-8e8c-99b51ca4d311", // Francisco, Dave P.
+  "0039c280-bac7-4dba-a390-828b300ecbae", // Montalban, Laurence L.
+  "8cd06b16-9f1d-46e8-a82e-99de0d1fac1d", // Ouano, Runesh Kent A.
+  "7cc93796-49c7-40ab-a1fb-b67312104e3a", // Pasco, Gerry Mae L.
+  "4a04d549-c09e-4f49-8748-58bbcc9bbd4a", // Puzon, Renerio O.
+  "5b3793c6-9bbb-41ad-92bd-34d844ba4b3b", // Rabe, Ananias D., Jr.
+  "be738ec1-6723-467d-84d4-eb7a9cf38ea8", // Labastida, Gomercito L. Jr.
+]);
 /** Non-working days HR listed for GRATUITY_YEAR; all fall on weekdays. */
 export const GRATUITY_HOLIDAYS = [
   "2026-01-01",
@@ -70,6 +88,8 @@ export interface GratuityEmployee {
   daily_rate: number | null;
   date_started: string | null;
   date_separated: string | null;
+  /** Printed in the payroll's last column; null when paid in cash. */
+  landbank_account_number: string | null;
   /** First and last payroll periods in the year with paid time, if any. */
   payroll_span: PayrollSpan | null;
 }
@@ -109,6 +129,7 @@ export interface GratuityRow extends GratuityService, GratuityAmounts {
   employed_from: string;
   /** Date Separated, or the last day of the year for someone still employed. */
   employed_to: string;
+  landbank_account_number: string | null;
 }
 
 export interface GratuityNote {
@@ -296,6 +317,7 @@ export function buildGratuityPayroll(
       employed_from: started,
       present,
       employed_to: present ? `${year}-12-31` : separated!,
+      landbank_account_number: e.landbank_account_number,
       ...service,
       ...computeGratuityAmounts(e.daily_rate, service, present),
     });
@@ -308,6 +330,27 @@ export function buildGratuityPayroll(
   estimated.sort(byName);
 
   return { year, rows, skipped, estimated, totals: sumGratuity(rows) };
+}
+
+/**
+ * Splits a payroll in two: the people in `ids` and everyone else, each with its
+ * own totals and its own records to review.
+ */
+export function splitGratuityPayroll(
+  payroll: GratuityPayroll,
+  ids: ReadonlySet<string> = GRATUITY_SEPARATE_PAYROLL_IDS,
+): { main: GratuityPayroll; separate: GratuityPayroll } {
+  const part = (keep: boolean): GratuityPayroll => {
+    const rows = payroll.rows.filter((r) => ids.has(r.id) === keep);
+    return {
+      year: payroll.year,
+      rows,
+      skipped: payroll.skipped.filter((n) => ids.has(n.id) === keep),
+      estimated: payroll.estimated.filter((n) => ids.has(n.id) === keep),
+      totals: sumGratuity(rows),
+    };
+  };
+  return { main: part(false), separate: part(true) };
 }
 
 /** Adds in centavos so a long roster cannot drift off the printed rows. */

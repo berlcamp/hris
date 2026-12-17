@@ -8,6 +8,7 @@ import {
   computeGratuityAmounts,
   computeGratuityService,
   gratuityComputationLines,
+  splitGratuityPayroll,
   type GratuityEmployee,
 } from "../../src/lib/job-order-gratuity.ts";
 
@@ -63,6 +64,7 @@ const emp = (o: Partial<GratuityEmployee>): GratuityEmployee => ({
   daily_rate: 500,
   date_started: "2020-01-01",
   date_separated: null,
+  landbank_account_number: null,
   payroll_span: null,
   ...o,
 });
@@ -161,4 +163,18 @@ test("holidays outside the days served are not deducted", () => {
   // Separating on Aug 20 leaves out Aug 21 and 31.
   assert.equal(computeGratuityService("2026-08-03", "2026-08-20", 2026).holidays, 0);
   assert.equal(computeGratuityService("2026-08-03", "2026-08-21", 2026).holidays, 1);
+});
+
+test("the separate payroll takes only the listed people, each part with its own totals", () => {
+  const payroll = buildGratuityPayroll([
+    emp({ id: "a", full_name: "A", landbank_account_number: "0817-0000-01" }),
+    emp({ id: "b", full_name: "B", daily_rate: 300 }),
+    emp({ id: "c", full_name: "C", date_started: null }),
+  ]);
+  const { main, separate } = splitGratuityPayroll(payroll, new Set(["b", "c"]));
+  assert.deepEqual(main.rows.map((r) => [r.id, r.landbank_account_number]), [["a", "0817-0000-01"]]);
+  assert.deepEqual(separate.rows.map((r) => r.id), ["b"]);
+  assert.deepEqual(separate.skipped.map((n) => n.id), ["c"]);
+  assert.equal(main.skipped.length, 0);
+  assert.equal(main.totals.net + separate.totals.net, payroll.totals.net);
 });

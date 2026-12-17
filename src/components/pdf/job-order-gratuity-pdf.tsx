@@ -13,7 +13,8 @@ import type { JobOrderSignatories } from "@/lib/job-order-signatories";
  * Gratuity Pay & Wage Premium payroll for Job Order personnel, legal landscape.
  *
  * Laid out after the city's 2025 Contract of Service "Gratuity Pay & Wage
- * Premium" payroll. The names come from Job Orders → Signatories.
+ * Premium" payroll. The names come from Job Orders → Signatories. `withAtm`
+ * adds the LandBank ATM savings account number as the last column.
  */
 
 const LINE = 0.75;
@@ -62,6 +63,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   headText: { fontFamily: "Helvetica-Bold", fontSize: 8, textAlign: "center" },
+  // Three lines of 7pt fit the 28pt head row; 8pt would need four.
+  atmHeadText: { fontFamily: "Helvetica-Bold", fontSize: 7, textAlign: "center" },
   // fontSize is repeated here on purpose: lineHeight resolves against this
   // style's own size (default 18), and maxLines then drops text that overflows.
   bodyText: { fontSize: 8.5, lineHeight: 1.05, maxLines: 1, textOverflow: "ellipsis" },
@@ -105,8 +108,25 @@ const date = (iso: string) => {
   return `${m}/${d}/${y}`;
 };
 
+type Widths = Record<
+  | "no"
+  | "name"
+  | "designation"
+  | "date"
+  | "daily_rate"
+  | "accrued"
+  | "gratuity"
+  | "wage_premium"
+  | "blank"
+  | "net"
+  | "cash"
+  | "signature"
+  | "atm",
+  number
+>;
+
 // Points; with the table's left border these fill the 964pt between margins.
-const W = {
+const WITHOUT_ATM: Widths = {
   no: 24,
   name: 150,
   designation: 72,
@@ -119,7 +139,20 @@ const W = {
   net: 76,
   cash: 56,
   signature: 137,
-} as const;
+  atm: 0,
+};
+
+/** The ATM column's 88pt comes out of the text and blank columns. */
+const WITH_ATM: Widths = {
+  ...WITHOUT_ATM,
+  name: 140,
+  designation: 60,
+  daily_rate: 60,
+  blank: 20,
+  cash: 50,
+  signature: 93,
+  atm: 88,
+};
 
 function HeadCell({ width, children }: { width: number; children?: string }) {
   return (
@@ -164,7 +197,7 @@ function Money({ width, value, peso }: { width: number; value: number; peso: boo
   );
 }
 
-function TableHead() {
+function TableHead({ W, withAtm }: { W: Widths; withAtm: boolean }) {
   return (
     <View style={styles.headRow}>
       <HeadCell width={W.no}>No.</HeadCell>
@@ -180,12 +213,27 @@ function TableHead() {
       <HeadCell width={W.cash}>Amount Paid in Cash</HeadCell>
       <HeadCell width={W.no}>No.</HeadCell>
       <HeadCell width={W.signature}>Signature of PAYEE</HeadCell>
+      {withAtm && (
+        <View style={[styles.cell, { width: W.atm }]}>
+          <Text style={styles.atmHeadText} hyphenationCallback={noHyphens}>
+            LANDBANK ATM SAVINGS ACCT. NUMBER
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
 
 /** The amount columns, shared by employee and total rows. */
-function AmountCells({ amounts, peso }: { amounts: GratuityAmounts; peso: boolean }) {
+function AmountCells({
+  W,
+  amounts,
+  peso,
+}: {
+  W: Widths;
+  amounts: GratuityAmounts;
+  peso: boolean;
+}) {
   return (
     <>
       <Money width={W.accrued} value={amounts.accrued} peso={peso} />
@@ -203,7 +251,17 @@ function AmountCells({ amounts, peso }: { amounts: GratuityAmounts; peso: boolea
   );
 }
 
-function TotalRow({ label, totals }: { label: string; totals: GratuityAmounts }) {
+function TotalRow({
+  W,
+  withAtm,
+  label,
+  totals,
+}: {
+  W: Widths;
+  withAtm: boolean;
+  label: string;
+  totals: GratuityAmounts;
+}) {
   return (
     <View style={styles.totalRow}>
       <Cell width={W.no} />
@@ -212,9 +270,10 @@ function TotalRow({ label, totals }: { label: string; totals: GratuityAmounts })
       <Cell width={W.date} />
       <Cell width={W.date} />
       <Cell width={W.daily_rate} />
-      <AmountCells amounts={totals} peso />
+      <AmountCells W={W} amounts={totals} peso />
       <Cell width={W.no} />
       <Cell width={W.signature} />
+      {withAtm && <Cell width={W.atm} />}
     </View>
   );
 }
@@ -240,10 +299,13 @@ function Signature({
 export function JobOrderGratuityPdf({
   payroll,
   signatories,
+  withAtm,
 }: {
   payroll: GratuityPayroll;
   signatories: JobOrderSignatories;
+  withAtm: boolean;
 }) {
+  const W = withAtm ? WITH_ATM : WITHOUT_ATM;
   const pages: GratuityRow[][] = [];
   for (let i = 0; i < payroll.rows.length; i += GRATUITY_ROWS_PER_PAGE) {
     pages.push(payroll.rows.slice(i, i + GRATUITY_ROWS_PER_PAGE));
@@ -276,7 +338,7 @@ export function JobOrderGratuityPdf({
           </View>
 
           <View style={styles.table}>
-            <TableHead />
+            <TableHead W={W} withAtm={withAtm} />
             {rows.map((r, i) => {
               const no = String(pageIndex * GRATUITY_ROWS_PER_PAGE + i + 1);
               return (
@@ -291,15 +353,23 @@ export function JobOrderGratuityPdf({
                     {r.present ? "Present" : date(r.employed_to)}
                   </Cell>
                   <Money width={W.daily_rate} value={r.daily_rate} peso={i === 0} />
-                  <AmountCells amounts={r} peso={i === 0} />
+                  <AmountCells W={W} amounts={r} peso={i === 0} />
                   <Cell width={W.no}>{no}</Cell>
                   <Cell width={W.signature} />
+                  {withAtm && (
+                    <Cell width={W.atm}>{r.landbank_account_number ?? ""}</Cell>
+                  )}
                 </View>
               );
             })}
-            <TotalRow label="TOTAL" totals={sumGratuity(rows)} />
+            <TotalRow W={W} withAtm={withAtm} label="TOTAL" totals={sumGratuity(rows)} />
             {pageIndex === pages.length - 1 && (
-              <TotalRow label="GRAND TOTAL" totals={payroll.totals} />
+              <TotalRow
+                W={W}
+                withAtm={withAtm}
+                label="GRAND TOTAL"
+                totals={payroll.totals}
+              />
             )}
           </View>
 

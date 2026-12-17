@@ -200,7 +200,7 @@ export async function loadGratuityEmployees(
       .schema("hris")
       .from("job_order_employees")
       .select(
-        "id, full_name, status, daily_rate, date_started, date_separated",
+        "id, full_name, status, daily_rate, date_started, date_separated, landbank_account_number",
       )
       .is("deleted_at", null)
       .order("id", { ascending: true })
