@@ -55,6 +55,15 @@ export const GRATUITY_SEPARATE_PAYROLL_IDS: ReadonlySet<string> = new Set([
   "4a04d549-c09e-4f49-8748-58bbcc9bbd4a", // Puzon, Renerio O.
   "5b3793c6-9bbb-41ad-92bd-34d844ba4b3b", // Rabe, Ananias D., Jr.
   "be738ec1-6723-467d-84d4-eb7a9cf38ea8", // Labastida, Gomercito L. Jr.
+  "380a6d29-953d-47ad-88cd-e7f1b8c34e0d", // Dalid, Xander S
+  "007d0006-30bb-4065-82c6-7ab803f866d2", // Detalla, Donna Jane C.
+  "d66409b7-4637-4d6d-94b1-f287a9aa91a5", // Gacasan, Shamier Ian
+  "cb095883-5cab-4f88-b905-5070bbc523bb", // Garnica, Dan Andrian D.
+  "42495821-a857-49f6-ba60-eb246528d97a", // Linsag, Robani Andro M.
+  "bd2401e0-7858-431f-9cf8-f805dbade82b", // Mahumok, Juvet A.
+  "f8038faa-947f-4bac-b2ef-d31f757d044f", // Reyes, Rechielyn B.
+  "0b65f8d4-e115-4ba6-857f-d387c83d9ebb", // Tacandong, Joy S.
+  "fbfa61d3-966d-4902-9408-deb33d562279", // Villacorta, Joville Jethro S.
 ]);
 /** Non-working days HR listed for GRATUITY_YEAR; all fall on weekdays. */
 export const GRATUITY_HOLIDAYS = [
