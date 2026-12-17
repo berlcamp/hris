@@ -40,7 +40,7 @@ export const GRATUITY_DAYS_PER_MONTH = 22;
 export const GRATUITY_ROWS_PER_PAGE = 21;
 /**
  * Job Orders HR pays on a payroll of their own, printed without the LandBank
- * column. Matched by roster id: their names carry initials and suffixes that
+ * column, whether or not they are still employed. Matched by roster id: their names carry initials and suffixes that
  * vary from list to list.
  */
 export const GRATUITY_SEPARATE_PAYROLL_IDS: ReadonlySet<string> = new Set([
@@ -333,20 +333,25 @@ export function buildGratuityPayroll(
 }
 
 /**
- * Splits a payroll in two: the people in `ids` and everyone else, each with its
- * own totals and its own records to review.
+ * Splits a payroll in two: the separate payroll, printed without the LandBank
+ * column, takes the people in `ids` and everyone who separated before the year
+ * ended (not "Present"); the main payroll takes the rest. Each part has its own
+ * totals and its own records to review.
  */
 export function splitGratuityPayroll(
   payroll: GratuityPayroll,
   ids: ReadonlySet<string> = GRATUITY_SEPARATE_PAYROLL_IDS,
 ): { main: GratuityPayroll; separate: GratuityPayroll } {
+  const present = new Map(payroll.rows.map((r) => [r.id, r.present]));
+  // A skipped record has no row, so only the list can place it.
+  const isSeparate = (id: string) => ids.has(id) || present.get(id) === false;
   const part = (keep: boolean): GratuityPayroll => {
-    const rows = payroll.rows.filter((r) => ids.has(r.id) === keep);
+    const rows = payroll.rows.filter((r) => isSeparate(r.id) === keep);
     return {
       year: payroll.year,
       rows,
-      skipped: payroll.skipped.filter((n) => ids.has(n.id) === keep),
-      estimated: payroll.estimated.filter((n) => ids.has(n.id) === keep),
+      skipped: payroll.skipped.filter((n) => isSeparate(n.id) === keep),
+      estimated: payroll.estimated.filter((n) => isSeparate(n.id) === keep),
       totals: sumGratuity(rows),
     };
   };

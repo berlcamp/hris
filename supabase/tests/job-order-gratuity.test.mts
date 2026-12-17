@@ -178,3 +178,13 @@ test("the separate payroll takes only the listed people, each part with its own 
   assert.equal(main.skipped.length, 0);
   assert.equal(main.totals.net + separate.totals.net, payroll.totals.net);
 });
+
+test("people who separated during the year go to the separate payroll", () => {
+  const payroll = buildGratuityPayroll([
+    emp({ id: "a", full_name: "A" }),
+    emp({ id: "b", full_name: "B", status: "inactive", date_separated: "2026-06-30" }),
+  ]);
+  const { main, separate } = splitGratuityPayroll(payroll, new Set());
+  assert.deepEqual(main.rows.map((r) => r.id), ["a"]);
+  assert.deepEqual(separate.rows.map((r) => [r.id, r.present]), [["b", false]]);
+});

@@ -69,8 +69,9 @@ const TOAST_LABEL: Record<GratuityDocument, string> = {
  * Downloads the Gratuity Pay & Wage Premium payroll, or the summary of how its
  * amounts were computed, as a PDF. Nothing is stored: all are computed from
  * the roster on every click. The main payroll prints LandBank account numbers
- * and leaves out GRATUITY_SEPARATE_PAYROLL_IDS, who get a payroll of their own
- * without that column; the summary covers everyone. Records with missing
+ * and holds only people still employed ("Present"); those who separated during
+ * the year and GRATUITY_SEPARATE_PAYROLL_IDS get a payroll of their own without
+ * that column. The summary covers everyone. Records with missing
  * details are listed afterwards: those left off, and those paid on a
  * payroll-derived date.
  */
@@ -155,7 +156,7 @@ export function JobOrderGratuityButton() {
         variant="outline"
         onClick={() => handleGenerate("separate")}
         disabled={loading !== null}
-        title="The Job Orders left out of the main payroll, printed without the LandBank column"
+        title="Separated Job Orders and the listed exceptions, printed without the LandBank column"
       >
         {loading === "separate" ? (
           <Loader2 className="h-4 w-4 animate-spin" />
