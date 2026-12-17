@@ -71,7 +71,7 @@ const TOAST_LABEL: Record<GratuityDocument, string> = {
  * the roster on every click. The main payroll prints LandBank account numbers
  * and holds only people still employed ("Present"); those who separated during
  * the year and GRATUITY_SEPARATE_PAYROLL_IDS get a payroll of their own without
- * that column. The summary covers everyone. Records with missing
+ * that column. The summary has a section for each of the two payrolls. Records with missing
  * details are listed afterwards: those left off, and those paid on a
  * payroll-derived date.
  */
@@ -118,7 +118,15 @@ export function JobOrderGratuityButton() {
           const { JobOrderGratuitySummaryPdf } = await import(
             "@/components/pdf/job-order-gratuity-summary-pdf"
           );
-          blob = await pdf(<JobOrderGratuitySummaryPdf payroll={payroll} />).toBlob();
+          blob = await pdf(
+            <JobOrderGratuitySummaryPdf
+              year={everyone.year}
+              sections={[
+                { label: "PAYROLL WITH LANDBANK ATM ACCOUNT", payroll: main },
+                { label: "PAYROLL WITHOUT LANDBANK ATM ACCOUNT", payroll: separate },
+              ]}
+            />,
+          ).toBlob();
         }
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");

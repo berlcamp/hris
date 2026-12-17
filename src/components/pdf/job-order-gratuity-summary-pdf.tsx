@@ -16,9 +16,10 @@ import {
  * Computation": one line for complete months, a second for partial-month days, a
  * third for holidays deducted from someone who separated,
  * then the computed amount beside what may actually be claimed.
+ *
+ * One section per payroll, each starting on its own page with its own total:
+ * the payroll with the LandBank column, then the one without.
  */
-
-const PREPARED_BY = "Maricel Salvador";
 
 const BORDER = { borderColor: "#000", borderStyle: "solid" } as const;
 const LINE_HEIGHT = 11;
@@ -32,7 +33,14 @@ const styles = StyleSheet.create({
     fontSize: 7.5,
     color: "#000",
   },
-  title: { fontFamily: "Helvetica-Bold", fontSize: 11, textAlign: "center", marginBottom: 12 },
+  title: { fontFamily: "Helvetica-Bold", fontSize: 11, textAlign: "center" },
+  subtitle: {
+    fontFamily: "Helvetica-Bold",
+    fontSize: 9.5,
+    textAlign: "center",
+    marginTop: 3,
+    marginBottom: 12,
+  },
   head: {
     ...BORDER,
     flexDirection: "row",
@@ -68,7 +76,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   note: { marginTop: 3 },
-  preparedName: { fontFamily: "Helvetica-Bold", fontSize: 9, marginTop: 26, marginLeft: 36 },
+  empty: { marginTop: 6, textAlign: "center" },
   pageNumber: { position: "absolute", bottom: 14, right: 17, fontSize: 7 },
 });
 
@@ -197,40 +205,78 @@ function capLabel(index: number): string {
     : `${months} months but less than ${above} months`;
 }
 
-export function JobOrderGratuitySummaryPdf({ payroll }: { payroll: GratuityPayroll }) {
-  const { year, rows, totals } = payroll;
+export interface GratuitySummarySection {
+  /** Printed under the title, e.g. "PAYROLL WITH LANDBANK ATM ACCOUNT". */
+  label: string;
+  payroll: GratuityPayroll;
+}
+
+export function JobOrderGratuitySummaryPdf({
+  year,
+  sections,
+}: {
+  year: number;
+  sections: GratuitySummarySection[];
+}) {
   return (
     <Document title={`${year} Gratuity Pay & Wage Premium Computation - Job Order`}>
-      <Page size="LEGAL" style={styles.page}>
-        <Text style={styles.title}>
-          {`SUMMARY FOR JOB ORDER GRATUITY PAY & WAGE PREMIUM ${year} COMPUTATION`}
-        </Text>
+      {sections.map((section, index) => (
+        <SummarySection
+          key={section.label}
+          year={year}
+          section={section}
+          last={index === sections.length - 1}
+        />
+      ))}
+    </Document>
+  );
+}
 
-        <View style={styles.head} fixed>
-          <Cell width={W.no} />
-          <Cell width={W.name} align="center">Name</Cell>
-          <Cell width={W.date * 2} align="center">Start of Employment</Cell>
-          <Cell width={W.days} align="right"># of days</Cell>
-          <Cell width={W.months} align="right"># of months</Cell>
-          <Cell width={W.rate} align="right">Rate per day</Cell>
-          <Cell width={W.computation} align="center">Computation</Cell>
-          <Cell width={W.computed} align="right">Computed Amount</Cell>
-          <Cell width={W.gratuity} align="right">Gratuity Pay</Cell>
-          <Cell width={W.premium} align="right">Wage Premium</Cell>
-          <Cell width={W.total} align="right">Allowable Claim</Cell>
-        </View>
+function SummarySection({
+  year,
+  section: { label, payroll },
+  last,
+}: {
+  year: number;
+  section: GratuitySummarySection;
+  /** The cap table and notes print once, after the last section. */
+  last: boolean;
+}) {
+  const { rows, totals } = payroll;
+  return (
+    <Page size="LEGAL" style={styles.page}>
+      <Text style={styles.title}>
+        {`SUMMARY FOR JOB ORDER GRATUITY PAY & WAGE PREMIUM ${year} COMPUTATION`}
+      </Text>
+      <Text style={styles.subtitle}>{label}</Text>
 
-        {rows.map((r, i) => (
-          <SummaryRow key={r.id} no={i + 1} row={r} year={year} />
-        ))}
+      <View style={styles.head} fixed>
+        <Cell width={W.no} />
+        <Cell width={W.name} align="center">Name</Cell>
+        <Cell width={W.date * 2} align="center">Start of Employment</Cell>
+        <Cell width={W.days} align="right"># of days</Cell>
+        <Cell width={W.months} align="right"># of months</Cell>
+        <Cell width={W.rate} align="right">Rate per day</Cell>
+        <Cell width={W.computation} align="center">Computation</Cell>
+        <Cell width={W.computed} align="right">Computed Amount</Cell>
+        <Cell width={W.gratuity} align="right">Gratuity Pay</Cell>
+        <Cell width={W.premium} align="right">Wage Premium</Cell>
+        <Cell width={W.total} align="right">Allowable Claim</Cell>
+      </View>
 
-        <View style={styles.total} wrap={false}>
-          <Cell width={578 - W.gratuity - W.premium - W.total}>TOTAL</Cell>
-          <Cell width={W.gratuity} align="right">{money(totals.gratuity)}</Cell>
-          <Cell width={W.premium} align="right">{money(totals.wage_premium)}</Cell>
-          <Cell width={W.total} align="right">{money(totals.net)}</Cell>
-        </View>
+      {rows.map((r, i) => (
+        <SummaryRow key={r.id} no={i + 1} row={r} year={year} />
+      ))}
+      {rows.length === 0 && <Text style={styles.empty}>No Job Orders on this payroll.</Text>}
 
+      <View style={styles.total} wrap={false}>
+        <Cell width={578 - W.gratuity - W.premium - W.total}>TOTAL</Cell>
+        <Cell width={W.gratuity} align="right">{money(totals.gratuity)}</Cell>
+        <Cell width={W.premium} align="right">{money(totals.wage_premium)}</Cell>
+        <Cell width={W.total} align="right">{money(totals.net)}</Cell>
+      </View>
+
+      {last && (
         <View style={styles.closing} wrap={false}>
           <View style={styles.capTable}>
             <View style={[styles.row, styles.bold]}>
@@ -258,16 +304,14 @@ export function JobOrderGratuitySummaryPdf({ payroll }: { payroll: GratuityPayro
               {`For Job Orders who separated during ${year}, these holidays are deducted from the days worked: ${holidayList()}.`}
             </Text>
           </View>
-          <Text style={{ marginTop: 24, fontSize: 9 }}>Prepared by:</Text>
-          <Text style={styles.preparedName}>{PREPARED_BY}</Text>
         </View>
+      )}
 
-        <Text
-          style={styles.pageNumber}
-          fixed
-          render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
-        />
-      </Page>
-    </Document>
+      <Text
+        style={styles.pageNumber}
+        fixed
+        render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
+      />
+    </Page>
   );
 }
