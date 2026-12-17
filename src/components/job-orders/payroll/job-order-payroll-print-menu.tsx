@@ -42,8 +42,7 @@ interface JobOrderPayrollPrintMenuProps {
  *
  * The toggles shape the Daily Wages Payroll form rather than picking between
  * separate documents: "Include SSS" fills the SS / EC deduction columns,
- * "With ATM" swaps the trailing column group between the Landbank account
- * number and the Community Tax details. Neither changes which members print.
+ * "With ATM" adds the Landbank account number as the last column. Neither changes which members print.
  *
  * "Include SSS" also reaches the Summary, whose amounts are net and whose
  * second sheet totals the SS / EC shares per payroll number — with the toggle

@@ -205,9 +205,6 @@ test("print row maps snapshot columns onto the legacy print field names", () => 
   assert.equal(row.area_assigned, "City Health Office");
   assert.equal(row.rate, 450);
   assert.equal(row.account_number, "0817-0798-73");
-  assert.equal(row.tax_number, "CTC-9");
-  assert.equal(row.tax_date, "2026-01-05");
-  assert.equal(row.tax_issued, "Ozamiz City");
 });
 
 // ── summarizeMembers / deriveAreasLabel ─────────────────────────────

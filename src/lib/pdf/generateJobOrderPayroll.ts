@@ -11,8 +11,7 @@
  * The main form's layout is shaped by two independent booleans on the params:
  *
  *   withAtm  -> trailing column is the Landbank ATM savings account number,
- *               or (false) the Community Tax group: Number / Date / Place
- *               Issued
+ *               or (false) no trailing column: the form ends at SIGNATURE
  *   showSss  -> SS / EC deduction columns are populated and subtracted from
  *               net pay, or (false) left blank with net pay equal to gross
  *
@@ -70,8 +69,8 @@ export interface GenerateJoPayrollPrintParams {
   /** The payroll's particulars, printed verbatim as the OBR's PARTICULARS. */
   particulars?: string | null;
   /**
-   * Trailing column group: the Landbank ATM account number (one column) when
-   * true, the Community Tax details (Number / Date / Place Issued) when false.
+   * Print the Landbank ATM account number as the last column. When false the
+   * form ends at SIGNATURE.
    */
   withAtm: boolean;
   /**
@@ -249,7 +248,7 @@ function printHTMLContent(htmlContent: string): void {
 // ---------------------------------------------------------------------------
 // Daily Wages Payroll (LGU Ozamiz template)
 // ---------------------------------------------------------------------------
-// `withAtm` swaps only the trailing column group; everything to its left is
+// `withAtm` adds only the trailing ATM column; everything to its left is
 // identical. `showSss` is the second, independent axis. Neither changes which
 // members are listed — see GenerateJoPayrollPrintParams.
 
@@ -404,45 +403,24 @@ function renderDailyWagesPayroll({
   // NO. through SIGNATURE — identical in both variants.
   //
   // NAME is 2.4in, not the 1.9in it used to be. The form never spent the
-  // paper it had: even the wider of the two layouts (Community Tax) totalled
-  // 12.85in of the 13.4in a legal sheet leaves between the 0.3in @page
+  // paper it had on the 13.4in a legal sheet leaves between the 0.3in @page
   // margins, and 1.9in of Times at 8.5pt runs out around thirty characters —
   // short of what a Filipino full name in "SURNAME, GIVEN MIDDLE" order
   // actually needs, so a real roster wrapped a third of its rows to two
   // lines. Those wraps are what push a full page past the bottom of the
-  // sheet. The extra 0.5in comes out of the slack, not out of another
-  // column: no-ATM now totals 13.35in and ATM 12.2in, both still inside the
-  // printable width, and every other column keeps the width it had.
+  // sheet. The columns total 12.2in with the ATM column and 11.1in without,
+  // both inside the printable width.
   const leadingColWidths = [
     "0.4in", "2.4in", "0.85in", "0.55in", "0.5in", "0.85in", "0.6in",
     "0.55in", "0.7in", "0.85in", "0.45in", "0.45in", "0.85in", "1.1in",
   ];
-  // Community Tax group, sized against the roster's real values rather than
-  // the header labels: NUMBER holds an 8-digit CTC serial, DATE a 10-character
-  // ISO date, and PLACE ISSUED "OZAMIZ CITY". It used to be 0.9 / 0.75 / 0.6,
-  // which starved PLACE ISSUED into wrapping to two lines on EVERY row and
-  // made this layout hold barely half the names per page that the ATM one
-  // does. Same 2.25in total, so nothing else on the form moves.
-  const colgroup = [
-    ...leadingColWidths,
-    ...(withAtm ? ["1.1in"] : ["0.6in", "0.7in", "0.95in"]),
-  ]
+  const colgroup = [...leadingColWidths, ...(withAtm ? ["1.1in"] : [])]
     .map((w) => `<col style="width:${w}">`)
     .join("");
 
-  // The Community Tax group spans the top two header bands so its three
-  // sub-heads land on the same bottom band as SSS's SS / EC.
-  const trailingHeader = withAtm
+  const atmHeader = withAtm
     ? `<th rowspan="3">LANDBANK ATM SAVINGS ACCT. NUMBER</th>`
-    : `<th colspan="3" rowspan="2">Community Tax</th>`;
-  const trailingSubHeader = withAtm
-    ? ""
-    : `<th>Number</th><th>Date</th><th>Place Issued</th>`;
-
-  // Trailing blanks on a totals row: signature + (ATM | the three CT columns).
-  const trailingTotalCells = withAtm
-    ? `<td></td><td></td>`
-    : `<td></td><td></td><td></td><td></td>`;
+    : "";
 
   const totalsRow = (
     label: string,
@@ -459,7 +437,8 @@ function renderDailyWagesPayroll({
         <td class="text-right">${showSss ? fmt(ss) : ""}</td>
         <td class="text-right">${showSss ? fmt(ec) : ""}</td>
         <td class="text-right">${fmt(net)}</td>
-        ${trailingTotalCells}
+        <td></td>
+        ${withAtm ? "<td></td>" : ""}
       </tr>`;
 
   // NO. runs unbroken across pages: it numbers the payee on the payroll, not
@@ -496,11 +475,9 @@ function renderDailyWagesPayroll({
 
         const hasOt = (m.hours ?? 0) > 0;
 
-        const trailingCells = withAtm
+        const atmCell = withAtm
           ? `<td class="text-center">${escapeHtml(m.account_number)}</td>`
-          : `<td class="text-center">${escapeHtml(m.tax_number)}</td>
-          <td class="text-center">${escapeHtml(m.tax_date)}</td>
-          <td class="text-center">${escapeHtml(m.tax_issued)}</td>`;
+          : "";
 
         return `
         <tr>
@@ -518,7 +495,7 @@ function renderDailyWagesPayroll({
           <td class="text-right">${showSss ? fmtInt(m.sss_ec) : ""}</td>
           <td class="text-right">${fmt(net)}</td>
           <td class="signature-cell"><span class="sig-num">${rowNumber}</span></td>
-          ${trailingCells}
+          ${atmCell}
         </tr>`;
       })
       .join("");
@@ -566,7 +543,7 @@ function renderDailyWagesPayroll({
           <th colspan="2">DEDUCTIONS</th>
           <th rowspan="3">NET PAY</th>
           <th rowspan="3">SIGNATURE</th>
-          ${trailingHeader}
+          ${atmHeader}
         </tr>
         <tr>
           <th colspan="2">SSS</th>
@@ -574,7 +551,6 @@ function renderDailyWagesPayroll({
         <tr>
           <th>SS</th>
           <th>EC</th>
-          ${trailingSubHeader}
         </tr>
       </thead>
       <tbody>

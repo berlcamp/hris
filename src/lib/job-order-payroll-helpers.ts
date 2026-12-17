@@ -101,22 +101,19 @@ export interface JoPayrollPage<M extends JoPayrollMemberLike> {
  *
  * 15 is the office's number, and it fits both layouts with room to spare.
  * Measured in Chromium at 96dpi with the roster's longest real names (31
- * characters) and its real Community Tax values, on the last page — every page
+ * characters), on the last page — every page
  * carries the signature footer, and the last one carries both totals rows:
  *
  *   page box (legal landscape less the 0.3in margins)   758px
  *   title + agency/period block                          53px
- *   table head (3 bands)                                 52px ATM / 64px not
+ *   table head (3 bands)                                 at most 64px
  *   15 body rows at 18.6px                              279px
  *   SUB TOTAL, and TOTAL when the payroll spans pages   1-2 rows
  *   signature footer, on every page                     139px
  *   ------------------------------------------------------------
  *                                                      ~560-572px
  *
- * The ~190px left over absorbs a dozen cells wrapping to a second line. Both
- * layouts hold the same number only because the no-ATM Community Tax columns
- * were rebalanced to stop PLACE ISSUED wrapping on every row — see the
- * colgroup in generateJobOrderPayroll.ts. Raising this risks a page silently
+ * The ~190px left over absorbs a dozen cells wrapping to a second line. Raising this risks a page silently
  * spilling onto a physical sheet the Summary does not know about, which is the
  * whole defect this replaced. To re-measure after a layout change, render the
  * form to HTML and compare `.payroll-page` heights against 758px.
@@ -294,9 +291,6 @@ export interface JobOrderPayrollPrintRow {
   sss_ss: number | null;
   sss_ec: number | null;
   account_number: string | null;
-  tax_number: string | null;
-  tax_date: string | null;
-  tax_issued: string | null;
 }
 
 /** Shape a stored member row into the flat struct the PDFs expect. */
@@ -313,9 +307,6 @@ export function toPrintRow(
     sss_ss: m.sss_ss,
     sss_ec: m.sss_ec,
     account_number: m.landbank_account_number,
-    tax_number: m.community_tax_number,
-    tax_date: m.community_tax_date,
-    tax_issued: m.community_tax_place_issued,
   };
 }
 
