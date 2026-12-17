@@ -66,5 +66,9 @@ test("only VL, SL and RL may be filed beyond the balance", () => {
     "Insufficient Special Privilege Leave credits: 2 day(s) available, 3 requested.",
   );
   assert.match(insufficientCreditsError("WL", "Wellness Leave", 1, 0)!, /0 day\(s\) available/);
+  assert.match(
+    insufficientCreditsError("SLBW", "Special Leave Benefits for Women", 1, 0)!,
+    /0 day\(s\) available/,
+  );
   assert.match(insufficientCreditsError("FL", "Forced Leave", 3, 1.5)!, /capped by the VL balance/);
 });

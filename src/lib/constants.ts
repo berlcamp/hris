@@ -98,6 +98,7 @@ export const LEAVE_TYPE_CODES = [
   "RL",
   "SEL",
   "WL",
+  "SLBW",
 ] as const;
 
 export const DOCUMENT_TYPES = {

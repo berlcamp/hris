@@ -11,7 +11,7 @@ import { debitsCredit } from "@/lib/leave-charging";
 
 /** Leave codes that have their own checkbox in §6.A; anything else goes on "Others:". */
 const FORM6_CHECKBOX_CODES = new Set([
-  "VL", "FL", "SL", "ML", "PL", "SPL", "SoloParent", "VAWC", "RL", "SEL", "CL", "AL",
+  "VL", "FL", "SL", "ML", "PL", "SPL", "SoloParent", "VAWC", "RL", "SEL", "CL", "AL", "SLBW",
 ]);
 
 const BORDER = "1pt solid #000";
@@ -349,6 +349,8 @@ export function LeaveForm6Pdf({
     ? (detailsOfLeave ?? "").replace(/^Out Patient:?\s*/i, "")
     : "";
 
+  const womenSpec = isCode("SLBW") ? (detailsOfLeave ?? "").trim() : "";
+
   const inclusiveDates = isMonetization
     ? "Not applicable (monetization)"
     : leaveDates.length > 0
@@ -536,9 +538,8 @@ export function LeaveForm6Pdf({
                   main="Rehabilitation Privilege"
                   cite="(Sec. 55, Rule XVI, Omnibus Rules Implementing E.O. No. 292)"
                 />
-                {/* No leave type maps to Special Leave Benefits for Women. */}
                 <CheckLine
-                  checked={false}
+                  checked={isCode("SLBW")}
                   main="Special Leave Benefits for Women"
                   cite="(RA No. 9710 / CSC MC No. 25, s. 2010)"
                 />
@@ -613,7 +614,7 @@ export function LeaveForm6Pdf({
               <Text style={{ fontSize: 8.5, marginTop: 1 }}>
                 (Specify Illness){" "}
                 <Text style={{ borderBottom: HAIR }}>
-                  {"                                                              "}
+                  {womenSpec || "                                                              "}
                 </Text>
               </Text>
 

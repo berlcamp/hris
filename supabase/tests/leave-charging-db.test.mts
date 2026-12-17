@@ -110,3 +110,43 @@ test("provision_year seeds 5 days of Wellness Leave for the year", async () => {
   assert.equal(error, null);
   assert.equal((await balance("WL")).total, 5);
 });
+
+test("Special Leave Benefits for Women is per case: never seeded, usable once HR grants days", async () => {
+  const { data: type, error } = await admin.from("leave_types")
+    .select("name, max_credits, annual_credits, is_cumulative, is_convertible, applicable_to")
+    .eq("code", "SLBW").single();
+  assert.equal(error, null);
+  assert.deepEqual(type, {
+    name: "Special Leave Benefits for Women",
+    max_credits: null,
+    annual_credits: null,
+    is_cumulative: false,
+    is_convertible: false,
+    applicable_to: "female",
+  });
+
+  // Provision here too, so this holds when the test runs on its own.
+  const { error: provErr } = await admin.rpc("provision_year", { p_year: YEAR });
+  assert.equal(provErr, null);
+  const { data: seeded, error: seedErr } = await admin.from("leave_credit_accruals")
+    .select("id").eq("leave_type_id", typeId.SLBW).eq("year", YEAR);
+  assert.equal(seedErr, null);
+  assert.equal(seeded!.length, 0);
+
+  // What adjustLeaveCredit writes: an adjustment row, then the summed total.
+  const { error: ledgerErr } = await admin.from("leave_credit_accruals").insert({
+    employee_id: EMP, leave_type_id: typeId.SLBW, year: YEAR,
+    amount: 30, source: "adjustment", notes: "per-case grant",
+  });
+  assert.equal(ledgerErr, null);
+  const { error: totalErr } = await admin.from("leave_credits").upsert(
+    { employee_id: EMP, leave_type_id: typeId.SLBW, year: YEAR, total_credits: 30 },
+    { onConflict: "employee_id,leave_type_id,year" },
+  );
+  assert.equal(totalErr, null);
+
+  const vlBefore = await balance("VL");
+  await fileLeave("SLBW", `${YEAR}-08-02`, 10, "approved");
+  assert.deepEqual(await balance("SLBW"), { total: 30, used: 10, balance: 20 });
+  assert.deepEqual(await balance("VL"), vlBefore);
+});

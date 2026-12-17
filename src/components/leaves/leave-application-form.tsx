@@ -55,6 +55,7 @@ interface LeaveApplicationFormProps {
 
 const VACATION_CODES = ["VL", "SPL"];
 const SICK_CODES = ["SL"];
+const WOMEN_CODE = "SLBW";
 
 export function LeaveApplicationForm({
   employees,
@@ -473,6 +474,12 @@ export function LeaveApplicationForm({
                     are set up on January 1; paid days are re-checked when the leave is approved.
                   </p>
                 )}
+                {code === WOMEN_CODE && availableBalance <= 0 && (
+                  <p className="text-xs text-muted-foreground mt-2 px-2">
+                    Credits for this leave are granted per case. HR must add the approved days
+                    under Leave Credits before it can be filed.
+                  </p>
+                )}
                 {selectedCredit && (
                   <p className="text-xs text-muted-foreground mt-2 px-2">
                     {creditsProjected ? `Projected ${creditYear} balance` : `${creditYear} credit balance`}:{" "}
@@ -555,7 +562,7 @@ export function LeaveApplicationForm({
                 )}
                 {!VACATION_CODES.includes(code) && !SICK_CODES.includes(code) && code && (
                   <Input
-                    placeholder="Specify details..."
+                    placeholder={code === WOMEN_CODE ? "Specify illness" : "Specify details..."}
                     value={detailsOfLeave}
                     onChange={(e) => setDetailsOfLeave(e.target.value)}
                   />

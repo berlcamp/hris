@@ -88,6 +88,7 @@ export default async function LeavesPage() {
               { label: "Special Privilege", value: "SPL" },
               { label: "Forced Leave", value: "FL" },
               { label: "Wellness Leave", value: "WL" },
+              { label: "Special Leave for Women", value: "SLBW" },
               { label: "Monetization", value: MONETIZATION_FILTER_VALUE },
             ],
           },

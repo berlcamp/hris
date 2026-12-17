@@ -3105,6 +3105,7 @@ export type Database = {
         | "RL"
         | "SEL"
         | "WL"
+        | "SLBW"
       rsp_appointment_nature:
         | "original"
         | "promotion"
@@ -3315,6 +3316,7 @@ export const Constants = {
         "RL",
         "SEL",
         "WL",
+        "SLBW",
       ],
       rsp_appointment_nature: [
         "original",
