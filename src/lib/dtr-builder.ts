@@ -89,6 +89,11 @@ export interface DtrEntry {
   // Whether the employee's schedule makes this a rest day (rotation, override,
   // else Saturday/Sunday). Drives the REST DAY / weekday label (dtrSpanFor).
   rest_day?: boolean;
+  // True when the schedule THIS day was measured against has no break window —
+  // its own pin (a night shift set for one day) or else the employee's. The
+  // DTR prints NB in its empty lunch cells. Per day, not per employee: someone
+  // on the 8–5 with a lunch break can work single nights.
+  no_break?: boolean;
 }
 
 export interface DtrSummary {
@@ -643,6 +648,7 @@ export async function buildDtrResults(
           reason_out_pm: showTimes ? reasonOutPm : null,
           unsettled_slots: showTimes ? daysUnsettled : [],
           rest_day: restDay,
+          no_break: !hasBreak(daySched),
         });
 
         // An unworked rest day counts as neither present nor absent — exactly

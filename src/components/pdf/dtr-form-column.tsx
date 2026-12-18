@@ -408,11 +408,6 @@ export function DtrFormColumn({
   signatory,
 }: DtrFormColumnProps) {
   const hasBreak = schedule.has_break;
-  // Every DTR prints the same four A.M./P.M. columns. A no-break schedule has
-  // one session: its arrival is in A.M. Arrival, its departure in P.M.
-  // Departure, and the two middle cells (lunch out / back) read NB when empty
-  // (a time entered there by hand still prints — SlotCell shows a reason first).
-  const middleReason = hasBreak ? null : NO_TIME_REASON_SHORT.no_break;
   const totalUtMins =
     summary.total_late_minutes + summary.total_undertime_minutes;
   const totalUtHours = Math.floor(totalUtMins / 60);
@@ -440,6 +435,15 @@ export function DtrFormColumn({
     const spanLabel = span?.label ?? null;
     const spanColor =
       span?.kind === "reason" ? GREEN : span?.kind === "absent" ? RED : undefined;
+
+    // Every DTR prints the same four A.M./P.M. columns. A day on a no-break
+    // schedule has one session: its arrival is in A.M. Arrival, its departure
+    // in P.M. Departure, and the two middle cells (lunch out / back) read NB
+    // when empty (a time entered there by hand still prints — SlotCell shows a
+    // reason first). Decided per day: a day pinned to a night shift has no
+    // break even when the employee's own schedule does.
+    const middleReason =
+      (entry.no_break ?? !hasBreak) ? NO_TIME_REASON_SHORT.no_break : null;
 
     const totalUtForDay = entry.late_minutes + entry.undertime_minutes;
     const undertimeCells = <UndertimeCells minutes={totalUtForDay} />;
