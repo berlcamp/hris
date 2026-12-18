@@ -267,7 +267,9 @@ export default async function CorrectionDetailPage({
                       <li key={i} className="w-24">
                         {proof.url ? (
                           <a
-                            href={proof.url}
+                            // Signed on click: the URL in proof.url expires
+                            // 10 minutes after this page renders.
+                            href={`/attendance-corrections/${request.id}/proof/${i}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             title={proof.filename}
