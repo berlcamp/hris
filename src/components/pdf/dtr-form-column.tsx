@@ -10,7 +10,7 @@ import type {
   DtrSummary,
 } from "@/lib/actions/attendance-actions";
 
-// --- Column widths (with-break layout, must sum to 100) ---
+// --- Column widths (must sum to 100) ---
 const W_DAY = 10;
 const W_AM_ARR = 16;
 const W_AM_DEP = 16;
@@ -21,11 +21,6 @@ const W_UT_MIN = 13;
 const W_AM_GROUP = W_AM_ARR + W_AM_DEP; // 32
 const W_PM_GROUP = W_PM_ARR + W_PM_DEP; // 32
 const W_UT_GROUP = W_UT_HR + W_UT_MIN; // 26
-
-// --- Column widths (no-break layout — 2 time columns instead of 4) ---
-const NB_IN = 32;
-const NB_OUT = 32;
-const NB_TIME_GROUP = NB_IN + NB_OUT; // 64
 
 const w = (n: number) => `${n}%` as const;
 
@@ -413,6 +408,11 @@ export function DtrFormColumn({
   signatory,
 }: DtrFormColumnProps) {
   const hasBreak = schedule.has_break;
+  // Every DTR prints the same four A.M./P.M. columns. A no-break schedule has
+  // one session: its arrival is in A.M. Arrival, its departure in P.M.
+  // Departure, and the two middle cells (lunch out / back) read NB when empty
+  // (a time entered there by hand still prints — SlotCell shows a reason first).
+  const middleReason = hasBreak ? null : NO_TIME_REASON_SHORT.no_break;
   const totalUtMins =
     summary.total_late_minutes + summary.total_undertime_minutes;
   const totalUtHours = Math.floor(totalUtMins / 60);
@@ -461,7 +461,7 @@ export function DtrFormColumn({
                 holiday) carry none, so the cells stay blank. */}
             {undertimeCells}
           </>
-        ) : hasBreak ? (
+        ) : (
           <>
             {showAmHoliday ? (
               <Text style={[styles.holidayHalf, { width: w(W_AM_GROUP) }]}>
@@ -477,7 +477,10 @@ export function DtrFormColumn({
                 />
                 <SlotCell
                   time={entry.time_out_am}
-                  reason={entry.reason_out_am}
+                  reason={
+                    entry.reason_out_am ??
+                    (entry.time_out_am ? null : middleReason)
+                  }
                   width={W_AM_DEP}
                 />
               </>
@@ -490,7 +493,10 @@ export function DtrFormColumn({
               <>
                 <SlotCell
                   time={entry.time_in_pm}
-                  reason={entry.reason_in_pm}
+                  reason={
+                    entry.reason_in_pm ??
+                    (entry.time_in_pm ? null : middleReason)
+                  }
                   width={W_PM_ARR}
                   late={entry.is_pm_late}
                 />
@@ -500,33 +506,6 @@ export function DtrFormColumn({
                   width={W_PM_DEP}
                 />
               </>
-            )}
-            {undertimeCells}
-          </>
-        ) : (
-          <>
-            {showAmHoliday ? (
-              <Text style={[styles.holidayHalf, { width: w(NB_IN) }]}>
-                HOLIDAY
-              </Text>
-            ) : (
-              <SlotCell
-                time={entry.time_in_am}
-                reason={entry.reason_in_am}
-                width={NB_IN}
-                late={entry.is_late}
-              />
-            )}
-            {showPmHoliday ? (
-              <Text style={[styles.holidayHalf, { width: w(NB_OUT) }]}>
-                HOLIDAY
-              </Text>
-            ) : (
-              <SlotCell
-                time={entry.time_out_pm}
-                reason={entry.reason_out_pm}
-                width={NB_OUT}
-              />
             )}
             {undertimeCells}
           </>
@@ -579,66 +558,37 @@ export function DtrFormColumn({
             <Text style={styles.headerDayText}>Day</Text>
           </View>
           <View style={styles.headerGroupCol}>
-            {hasBreak ? (
-              <>
-                <View style={styles.headerGroupTop}>
-                  <Text style={[styles.headerGroupCell, { width: w((W_AM_GROUP * 100) / (100 - W_DAY)) }]}>
-                    A.M.
-                  </Text>
-                  <Text style={[styles.headerGroupCell, { width: w((W_PM_GROUP * 100) / (100 - W_DAY)) }]}>
-                    P.M.
-                  </Text>
-                  <Text style={[styles.headerGroupCellLast, { width: w((W_UT_GROUP * 100) / (100 - W_DAY)) }]}>
-                    Undertime
-                  </Text>
-                </View>
-                <View style={styles.headerSubRow}>
-                  <Text style={[styles.headerSubCell, { width: w((W_AM_ARR * 100) / (100 - W_DAY)) }]}>
-                    Arrival
-                  </Text>
-                  <Text style={[styles.headerSubCell, { width: w((W_AM_DEP * 100) / (100 - W_DAY)) }]}>
-                    Departure
-                  </Text>
-                  <Text style={[styles.headerSubCell, { width: w((W_PM_ARR * 100) / (100 - W_DAY)) }]}>
-                    Arrival
-                  </Text>
-                  <Text style={[styles.headerSubCell, { width: w((W_PM_DEP * 100) / (100 - W_DAY)) }]}>
-                    Departure
-                  </Text>
-                  <Text style={[styles.headerSubCell, { width: w((W_UT_HR * 100) / (100 - W_DAY)) }]}>
-                    Hours
-                  </Text>
-                  <Text style={[styles.headerSubCellLast, { width: w((W_UT_MIN * 100) / (100 - W_DAY)) }]}>
-                    Minutes
-                  </Text>
-                </View>
-              </>
-            ) : (
-              <>
-                <View style={styles.headerGroupTop}>
-                  <Text style={[styles.headerGroupCell, { width: w((NB_TIME_GROUP * 100) / (100 - W_DAY)) }]}>
-                    Shift
-                  </Text>
-                  <Text style={[styles.headerGroupCellLast, { width: w((W_UT_GROUP * 100) / (100 - W_DAY)) }]}>
-                    Undertime
-                  </Text>
-                </View>
-                <View style={styles.headerSubRow}>
-                  <Text style={[styles.headerSubCell, { width: w((NB_IN * 100) / (100 - W_DAY)) }]}>
-                    Arrival
-                  </Text>
-                  <Text style={[styles.headerSubCell, { width: w((NB_OUT * 100) / (100 - W_DAY)) }]}>
-                    Departure
-                  </Text>
-                  <Text style={[styles.headerSubCell, { width: w((W_UT_HR * 100) / (100 - W_DAY)) }]}>
-                    Hours
-                  </Text>
-                  <Text style={[styles.headerSubCellLast, { width: w((W_UT_MIN * 100) / (100 - W_DAY)) }]}>
-                    Minutes
-                  </Text>
-                </View>
-              </>
-            )}
+            <View style={styles.headerGroupTop}>
+              <Text style={[styles.headerGroupCell, { width: w((W_AM_GROUP * 100) / (100 - W_DAY)) }]}>
+                A.M.
+              </Text>
+              <Text style={[styles.headerGroupCell, { width: w((W_PM_GROUP * 100) / (100 - W_DAY)) }]}>
+                P.M.
+              </Text>
+              <Text style={[styles.headerGroupCellLast, { width: w((W_UT_GROUP * 100) / (100 - W_DAY)) }]}>
+                Undertime
+              </Text>
+            </View>
+            <View style={styles.headerSubRow}>
+              <Text style={[styles.headerSubCell, { width: w((W_AM_ARR * 100) / (100 - W_DAY)) }]}>
+                Arrival
+              </Text>
+              <Text style={[styles.headerSubCell, { width: w((W_AM_DEP * 100) / (100 - W_DAY)) }]}>
+                Departure
+              </Text>
+              <Text style={[styles.headerSubCell, { width: w((W_PM_ARR * 100) / (100 - W_DAY)) }]}>
+                Arrival
+              </Text>
+              <Text style={[styles.headerSubCell, { width: w((W_PM_DEP * 100) / (100 - W_DAY)) }]}>
+                Departure
+              </Text>
+              <Text style={[styles.headerSubCell, { width: w((W_UT_HR * 100) / (100 - W_DAY)) }]}>
+                Hours
+              </Text>
+              <Text style={[styles.headerSubCellLast, { width: w((W_UT_MIN * 100) / (100 - W_DAY)) }]}>
+                Minutes
+              </Text>
+            </View>
           </View>
         </View>
 
