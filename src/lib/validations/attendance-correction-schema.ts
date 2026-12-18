@@ -86,35 +86,45 @@ export const correctionItemSchema = z.object({
     message: "ABSENT must be set on both slots of a pair",
   });
 
-export const correctionRequestSchema = z
-  .object({
-    employee_id: z.uuid(),
-    date_from: isoDate,
-    date_to: isoDate,
-    reason: z.string().trim().min(5, "Describe the reason for this correction"),
-    items: z
-      .array(correctionItemSchema)
-      .min(1, "Select at least one day to correct"),
-  })
-  .refine((v) => v.date_to >= v.date_from, {
-    message: "The end date must not precede the start date",
-    path: ["date_to"],
-  })
-  // The apply function keys items by duty_date (migration 067), and the table
-  // enforces UNIQUE (request_id, duty_date). Catching a duplicate here gives a
-  // readable message instead of a constraint violation mid-insert — which, on
-  // that path, also has to compensate by deleting the request row it already
-  // committed.
-  .refine(
-    (v) => new Set(v.items.map((i) => i.duty_date)).size === v.items.length,
-    { message: "The same day appears twice", path: ["items"] },
-  )
-  // Every item must fall inside the range the request declares and the
-  // supporting document justifies.
-  .refine(
-    (v) => v.items.every((i) => i.duty_date >= v.date_from && i.duty_date <= v.date_to),
-    { message: "A day falls outside the request's date range", path: ["items"] },
-  );
+// The request as filed. `strict` is what Submit checks; a draft (strict false)
+// may be saved before its reason is written or any day is picked, and is held
+// to the full rules when it is submitted.
+function requestSchema(strict: boolean) {
+  return z
+    .object({
+      employee_id: z.uuid(),
+      date_from: isoDate,
+      date_to: isoDate,
+      reason: strict
+        ? z.string().trim().min(5, "Describe the reason for this correction")
+        : z.string().trim(),
+      items: strict
+        ? z.array(correctionItemSchema).min(1, "Select at least one day to correct")
+        : z.array(correctionItemSchema),
+    })
+    .refine((v) => v.date_to >= v.date_from, {
+      message: "The end date must not precede the start date",
+      path: ["date_to"],
+    })
+    // The apply function keys items by duty_date (migration 067), and the table
+    // enforces UNIQUE (request_id, duty_date). Catching a duplicate here gives a
+    // readable message instead of a constraint violation mid-insert — which, on
+    // that path, also has to compensate by deleting the request row it already
+    // committed.
+    .refine(
+      (v) => new Set(v.items.map((i) => i.duty_date)).size === v.items.length,
+      { message: "The same day appears twice", path: ["items"] },
+    )
+    // Every item must fall inside the range the request declares and the
+    // supporting document justifies.
+    .refine(
+      (v) => v.items.every((i) => i.duty_date >= v.date_from && i.duty_date <= v.date_to),
+      { message: "A day falls outside the request's date range", path: ["items"] },
+    );
+}
+
+export const correctionRequestSchema = requestSchema(true);
+export const correctionDraftSchema = requestSchema(false);
 
 export type CorrectionRequestInput = z.infer<typeof correctionRequestSchema>;
 export type CorrectionItemFormValues = z.infer<typeof correctionItemSchema>;

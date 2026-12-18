@@ -6,7 +6,10 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { correctionRequestSchema } from "../../src/lib/validations/attendance-correction-schema.ts";
+import {
+  correctionDraftSchema,
+  correctionRequestSchema,
+} from "../../src/lib/validations/attendance-correction-schema.ts";
 
 const EMP = "123e4567-e89b-12d3-a456-426614174000";
 const LOG = "123e4567-e89b-12d3-a456-426614174001";
@@ -118,4 +121,40 @@ test("a no-break shift pairs ABSENT across In and Out", () => {
     items: [{ ...noBreak, reason_in_pm: "official_business" }],
   });
   assert.match(firstError(r), /both slots/i);
+});
+
+// --- Drafts (migration 120) ---------------------------------------------------
+
+test("a draft may be saved before a reason is written or a day is picked", () => {
+  const draft = {
+    employee_id: EMP,
+    date_from: "2026-06-15",
+    date_to: "2026-06-16",
+    reason: "",
+    items: [],
+  };
+  assert.equal(correctionDraftSchema.safeParse(draft).success, true);
+  // The same form is refused at submit.
+  assert.equal(correctionRequestSchema.safeParse(draft).success, false);
+});
+
+test("a draft still refuses days outside its range and bad dates", () => {
+  const base = {
+    employee_id: EMP,
+    date_from: "2026-06-15",
+    date_to: "2026-06-15",
+    reason: "",
+  };
+  assert.equal(
+    correctionDraftSchema.safeParse({
+      ...base,
+      items: [{ ...validItem, duty_date: "2026-06-20" }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    correctionDraftSchema.safeParse({ ...base, date_to: "2026-06-14", items: [] })
+      .success,
+    false,
+  );
 });

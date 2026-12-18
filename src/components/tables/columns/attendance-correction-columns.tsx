@@ -11,6 +11,7 @@ import type { CorrectionRequestListRow } from "@/lib/actions/attendance-correcti
 // "needs_rebase" is the one status a reader will not recognise from other
 // modules, so it gets a label that says what to DO rather than what it is.
 export const CORRECTION_STATUS_LABELS: Record<string, string> = {
+  draft: "Draft",
   pending: "Pending",
   needs_rebase: "Needs update",
   approved: "Approved",
@@ -22,6 +23,7 @@ const statusVariant: Record<
   string,
   "default" | "secondary" | "outline" | "destructive"
 > = {
+  draft: "outline",
   pending: "secondary",
   needs_rebase: "destructive",
   approved: "default",

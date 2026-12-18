@@ -18,20 +18,37 @@ export interface PickedProof {
   url: string;
 }
 
-// Holds files only until the form is submitted: nothing is uploaded on pick, so
-// removing one here leaves nothing behind in Storage.
+/** A document already stored with a saved draft. */
+export interface SavedProof {
+  path: string;
+  filename: string;
+  mime: string | null;
+  /** Short-lived signed URL, for the thumbnail. */
+  thumbUrl: string | null;
+  /** Where clicking it goes — a route that signs on click. */
+  href: string;
+}
+
+// Holds files only until the form is saved: nothing is uploaded on pick, so
+// removing one here leaves nothing behind in Storage. `saved` are a draft's
+// documents already in Storage; removing one drops it at the next save.
 export function ProofPicker({
   id,
   proofs,
   onChange,
+  saved = [],
+  onRemoveSaved,
   disabled = false,
 }: {
   id: string;
   proofs: PickedProof[];
   onChange: (next: PickedProof[]) => void;
+  saved?: SavedProof[];
+  onRemoveSaved?: (path: string) => void;
   disabled?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const total = saved.length + proofs.length;
 
   const add = (files: File[]) => {
     const next = [...proofs];
@@ -48,7 +65,7 @@ export function ProofPicker({
         toast.error(`${file.name}: ${rejection}`);
         continue;
       }
-      if (next.length >= MAX_PROOF_FILES) {
+      if (saved.length + next.length >= MAX_PROOF_FILES) {
         toast.error(`Attach up to ${MAX_PROOF_FILES} files.`);
         break;
       }
@@ -86,14 +103,55 @@ export function ProofPicker({
         type="button"
         variant="outline"
         size="sm"
-        disabled={disabled || proofs.length >= MAX_PROOF_FILES}
+        disabled={disabled || total >= MAX_PROOF_FILES}
         onClick={() => inputRef.current?.click()}
       >
         <Upload className="h-4 w-4" />
-        {proofs.length > 0 ? "Add more files" : "Choose files"}
+        {total > 0 ? "Add more files" : "Choose files"}
       </Button>
-      {proofs.length > 0 && (
+      {total > 0 && (
         <ul className="flex flex-wrap gap-3">
+          {saved.map((proof) => (
+            <li key={proof.path} className="relative w-24">
+              <a
+                href={proof.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={proof.filename}
+                className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-md border bg-muted/40"
+              >
+                {proof.mime?.startsWith("image/") && proof.thumbUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL
+                  <img
+                    src={proof.thumbUrl}
+                    alt={proof.filename}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
+                    <FileText className="h-8 w-8" aria-hidden />
+                    PDF
+                  </span>
+                )}
+              </a>
+              {onRemoveSaved && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="icon"
+                  disabled={disabled}
+                  onClick={() => onRemoveSaved(proof.path)}
+                  aria-label={`Remove ${proof.filename}`}
+                  className="absolute -right-2 -top-2 h-6 w-6 rounded-full border bg-background"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              )}
+              <p className="mt-1 truncate text-[11px] text-muted-foreground">
+                {proof.filename}
+              </p>
+            </li>
+          ))}
           {proofs.map((proof) => (
             <li key={proof.id} className="relative w-24">
               <a

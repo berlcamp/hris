@@ -23,6 +23,7 @@ const statusVariant: Record<
   string,
   "default" | "secondary" | "outline" | "destructive"
 > = {
+  draft: "outline",
   pending: "secondary",
   needs_rebase: "destructive",
   approved: "default",
@@ -74,6 +75,10 @@ export default async function CorrectionDetailPage({
   const detail = await getCorrectionRequest(id).catch(() => null);
   if (!detail) notFound();
   const { request, items, proofs } = detail;
+  // Only its filer can read a draft, and a draft is edited in the form.
+  if (request.status === "draft") {
+    redirect(`/attendance-corrections/new?draft=${request.id}`);
+  }
 
   const summary = await getCorrectionReviewSummary(id);
   const summaryByDate = new Map(summary.days.map((d) => [d.duty_date, d]));

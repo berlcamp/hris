@@ -10,6 +10,7 @@ import {
   CalendarPlus,
   Check,
   ChevronsUpDown,
+  Trash2,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,17 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
   Command,
   CommandEmpty,
   CommandGroup,
@@ -41,9 +53,12 @@ import {
 import {
   createCorrectionRequest,
   createProofUploadTicket,
+  deleteCorrectionDraft,
   getCorrectionDraftDays,
+  saveCorrectionDraft,
   type CorrectableEmployee,
   type CorrectionDraftDay,
+  type CorrectionItemRow,
   type CorrectionProofRef,
 } from "@/lib/actions/attendance-correction-actions";
 import { createClient } from "@/lib/supabase/client";
@@ -51,6 +66,7 @@ import { MAX_PROOF_FILES, PROOF_BUCKET } from "@/lib/attendance-proof";
 import {
   ProofPicker,
   type PickedProof,
+  type SavedProof,
 } from "@/components/attendance-corrections/proof-picker";
 import { commandSubstringFilter } from "@/lib/command-filter";
 import { employeeSearchKeywords } from "@/lib/employee-name-match";
@@ -156,6 +172,53 @@ function draftFor(day: CorrectionDraftDay): DayDraft {
   };
 }
 
+// A saved draft's day. A draft stores only the days that were included, so it
+// comes back included. A null pin is "Default": itemFor sends INHERIT as null.
+function draftFromItem(item: CorrectionItemRow): DayDraft {
+  const t = (v: string | null) => (v ? v.slice(0, 5) : "");
+  return {
+    include: true,
+    scheduleId: item.proposed_schedule_id ?? INHERIT,
+    time_in_am: t(item.proposed_time_in_am),
+    time_out_am: t(item.proposed_time_out_am),
+    time_in_pm: t(item.proposed_time_in_pm),
+    time_out_pm: t(item.proposed_time_out_pm),
+    reason_in_am: item.proposed_in_am_reason ?? NO_REASON,
+    reason_out_am: item.proposed_out_am_reason ?? NO_REASON,
+    reason_in_pm: item.proposed_in_pm_reason ?? NO_REASON,
+    reason_out_pm: item.proposed_out_pm_reason ?? NO_REASON,
+  };
+}
+
+// The grid for freshly loaded days, with a draft's saved days laid over them.
+// The days themselves are always loaded fresh, so the attendance row ids and
+// "before" values are current when the draft is submitted.
+function gridFor(
+  days: CorrectionDraftDay[],
+  items: CorrectionItemRow[] = [],
+): Record<string, DayDraft> {
+  const saved = new Map(items.map((i) => [i.duty_date, i]));
+  return Object.fromEntries(
+    days.map((d) => {
+      const item = saved.get(d.date);
+      return [d.date, item ? draftFromItem(item) : draftFor(d)];
+    }),
+  );
+}
+
+/** A saved draft, as the form picks it up again. */
+export interface CorrectionFormDraft {
+  id: string;
+  employeeId: string;
+  dateFrom: string;
+  dateTo: string;
+  reason: string;
+  items: CorrectionItemRow[];
+  proofs: SavedProof[];
+  /** The draft's range, loaded on the server; null if it could not be. */
+  days: CorrectionDraftDay[] | null;
+}
+
 const nullIfBlank = (v: string) => (v.trim() === "" ? null : v.trim());
 const nullIfSentinel = (v: string, sentinel: string) =>
   v === sentinel ? null : v;
@@ -180,24 +243,26 @@ const REASON_ITEMS: { value: string; label: string }[] = [
 export function CorrectionRequestForm({
   employees,
   schedules,
-  directApply = false,
+  proofOptional = false,
   correctionWindow = null,
   prefill,
+  draft = null,
 }: {
   employees: CorrectableEmployee[];
   schedules: ScheduleRow[];
-  /** Reviewer-level roles file corrections that apply on save: proof optional,
-   *  no approval step. Presentational only — createCorrectionRequest re-derives
-   *  this from the caller's role and ignores anything the client claims. */
-  directApply?: boolean;
+  /** HR / DTR / OCM may submit without a supporting document. Presentational
+   *  only — the actions re-derive this from the caller's role. */
+  proofOptional?: boolean;
   /** The payroll months a department may still correct, or null for a role with
    *  no date limit. Computed on the server from the Manila clock — the browser's
-   *  own clock never decides this. Presentational, like directApply: both
+   *  own clock never decides this. Presentational, like proofOptional: both
    *  server actions re-derive the window and refuse anything outside it. */
   correctionWindow?: CorrectionWindow | null;
   /** Preselects employee and date, for the "Correct entry" action on the
    *  attendance table. Server-validated; only preselects, never authorises. */
   prefill?: { employeeId: string | null; date: string | null };
+  /** Set when picking up a saved draft. */
+  draft?: CorrectionFormDraft | null;
 }) {
   const router = useRouter();
   const [empOpen, setEmpOpen] = useState(false);
@@ -216,17 +281,29 @@ export function CorrectionRequestForm({
     (!correctionWindow || isDateInCorrectionWindow(prefill.date, correctionWindow))
       ? prefill.date
       : "";
-  const [employeeId, setEmployeeId] = useState(prefilledEmployee);
-  const [dateFrom, setDateFrom] = useState(prefilledDate);
-  const [dateTo, setDateTo] = useState(prefilledDate);
+  const [employeeId, setEmployeeId] = useState(
+    draft?.employeeId ?? prefilledEmployee,
+  );
+  const [dateFrom, setDateFrom] = useState(draft?.dateFrom ?? prefilledDate);
+  const [dateTo, setDateTo] = useState(draft?.dateTo ?? prefilledDate);
 
-  const [days, setDays] = useState<CorrectionDraftDay[] | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, DayDraft>>({});
+  const [days, setDays] = useState<CorrectionDraftDay[] | null>(
+    draft?.days ?? null,
+  );
+  const [drafts, setDrafts] = useState<Record<string, DayDraft>>(() =>
+    draft?.days ? gridFor(draft.days, draft.items) : {},
+  );
   const [loadingDays, setLoadingDays] = useState(false);
 
   const [bulkSchedule, setBulkSchedule] = useState(INHERIT);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(draft?.reason ?? "");
   const [proofs, setProofs] = useState<PickedProof[]>([]);
+  // The draft's documents already in Storage. One removed here is deleted from
+  // Storage by the next save.
+  const [savedProofs, setSavedProofs] = useState<SavedProof[]>(
+    draft?.proofs ?? [],
+  );
+  const [deleting, setDeleting] = useState(false);
   // Frees the thumbnails' object URLs when the form goes away. The picker frees
   // each one removed before that.
   const proofsRef = useRef(proofs);
@@ -342,7 +419,7 @@ export function CorrectionRequestForm({
     try {
       const result = await getCorrectionDraftDays(employeeId, dateFrom, dateTo);
       setDays(result);
-      setDrafts(Object.fromEntries(result.map((d) => [d.date, draftFor(d)])));
+      setDrafts(gridFor(result, draft?.items));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not load those days.");
     }
@@ -525,26 +602,83 @@ export function CorrectionRequestForm({
     (days ?? []).filter((d) => !d.has_record && drafts[d.date]?.include)
       .length - blankCreatedDates.length;
 
-  const handleSubmit = async () => {
-    if (includedDates.length === 0) {
+  // Puts the newly picked documents in Storage and returns the reference the
+  // action verifies, with the draft's already-saved documents in front. The
+  // documents go straight from this browser into Storage, using one-shot URLs
+  // the server mints for paths it chooses. They deliberately do NOT ride along
+  // as a Server Action argument: Next caps an action's request body and Vercel
+  // caps it again, lower, at the edge — a scan over that cap was rejected before
+  // the action ran, and all the user saw was "An unexpected response was
+  // received from the server". The action then carries only a reference, and
+  // re-reads each file's real size and type from Storage.
+  const uploadProofs = async (): Promise<CorrectionProofRef | null> => {
+    const kept = savedProofs.map((p) => ({ path: p.path, filename: p.filename }));
+    if (proofs.length === 0) {
+      return draft && kept.length > 0 ? { requestId: draft.id, files: kept } : null;
+    }
+    setUploading(true);
+    try {
+      const ticket = await createProofUploadTicket(
+        employeeId,
+        proofs.map((p) => p.file.name),
+        draft?.id ?? null,
+      );
+      if ("error" in ticket) throw new Error(ticket.error);
+      const bucket = createClient().storage.from(PROOF_BUCKET);
+      const files = await Promise.all(
+        proofs.map(async ({ file }, i) => {
+          const { path, token } = ticket.uploads[i];
+          const { error: uploadError } = await bucket.uploadToSignedUrl(
+            path,
+            token,
+            file,
+            { contentType: file.type },
+          );
+          if (uploadError) {
+            throw new Error(
+              `Could not upload ${file.name}: ${uploadError.message}`,
+            );
+          }
+          return { path, filename: file.name };
+        }),
+      );
+      return { requestId: ticket.requestId, files: [...kept, ...files] };
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  // Save as draft keeps the form for later and shows it to nobody else; Submit
+  // sends it to the reviewers' queue (HR Admin / DTR Manager). Nothing reaches
+  // the DTR until a reviewer approves it.
+  const handleSave = async (mode: "draft" | "submit") => {
+    const submit = mode === "submit";
+    if (!employeeId || !dateFrom || !dateTo) {
+      toast.error("Pick an employee and a date range first.");
+      return;
+    }
+    if (submit && includedDates.length === 0) {
       toast.error("Include at least one day to correct.");
       return;
     }
-    if (reason.trim().length < 5) {
+    if (submit && reason.trim().length < 5) {
       toast.error("Describe the reason for this correction.");
       return;
     }
-    // Only a department filing must justify itself with a document; a
-    // reviewer-level role filing directly is the party that would have judged
-    // it. The server enforces the same rule, and so does the schema.
-    if (proofs.length === 0 && !directApply) {
+    // Only a department submission must justify itself with a document. The
+    // server enforces the same rule, and so does the schema.
+    if (
+      submit &&
+      proofs.length + savedProofs.length === 0 &&
+      !proofOptional
+    ) {
       toast.error("Attach at least one supporting document.");
       return;
     }
     const items = includedDates
       .map(itemFor)
       .filter((item) => !isBlankCreateItem(item));
-    if (items.length === 0) {
+    if (submit && items.length === 0) {
       toast.error(
         "None of the included days has a time or a reason — there is nothing to correct.",
       );
@@ -553,87 +687,56 @@ export function CorrectionRequestForm({
 
     setSubmitting(true);
     try {
-      // The documents go straight from this browser into Storage, using a
-      // one-shot URLs the server mints for paths it chooses. They deliberately
-      // do NOT ride along as a Server Action argument: Next caps an action's
-      // request body and Vercel caps it again, lower, at the edge — a scan over
-      // that cap was rejected before the action ran, and all the user saw was
-      // "An unexpected response was received from the server". The action below
-      // then carries only a reference, and re-reads each file's real size and
-      // type from Storage.
-      let proofRef: CorrectionProofRef | null = null;
-      if (proofs.length > 0) {
-        setUploading(true);
-        try {
-          const ticket = await createProofUploadTicket(
-            employeeId,
-            proofs.map((p) => p.file.name),
-          );
-          if ("error" in ticket) throw new Error(ticket.error);
-          const bucket = createClient().storage.from(PROOF_BUCKET);
-          const files = await Promise.all(
-            proofs.map(async ({ file }, i) => {
-              const { path, token } = ticket.uploads[i];
-              const { error: uploadError } = await bucket.uploadToSignedUrl(
-                path,
-                token,
-                file,
-                { contentType: file.type },
-              );
-              if (uploadError) {
-                throw new Error(
-                  `Could not upload ${file.name}: ${uploadError.message}`,
-                );
-              }
-              return { path, filename: file.name };
-            }),
-          );
-          proofRef = { requestId: ticket.requestId, files };
-        } finally {
-          setUploading(false);
-        }
-      }
-
-      // The action RETURNS its refusals rather than throwing them: Next strips
-      // the message off anything a Server Action throws in a production build,
-      // so a thrown "this employee already has a request for those dates"
-      // reached the filer as an opaque platform error and nothing else.
-      const result = await createCorrectionRequest(
-        {
-          employee_id: employeeId,
-          date_from: dateFrom,
-          date_to: dateTo,
-          reason: reason.trim(),
-          items,
-        },
-        proofRef,
-      );
+      const proofRef = await uploadProofs();
+      const input = {
+        employee_id: employeeId,
+        date_from: dateFrom,
+        date_to: dateTo,
+        reason: reason.trim(),
+        items,
+      };
+      // The actions RETURN their refusals rather than throwing them: Next strips
+      // the message off anything a Server Action throws in a production build.
+      const result = submit
+        ? await createCorrectionRequest(input, proofRef, draft?.id ?? null)
+        : await saveCorrectionDraft(input, proofRef, draft?.id ?? null);
       if ("error" in result) {
         toast.error(result.error);
         setSubmitting(false);
         return;
       }
-      const { id, outcome } = result;
-      if (!directApply) {
-        toast.success("Correction request submitted for HR review.");
-      } else if (outcome === "applied") {
-        toast.success(
-          `Attendance saved for ${items.length} day${items.length === 1 ? "" : "s"}.`,
-        );
-      } else {
-        // Drift: something changed between loading the grid and saving. The
-        // request stays live so it can be re-based rather than vanishing.
-        toast.warning(
-          "The attendance for these days changed while you were working. Nothing was saved — review the request and file it again.",
-        );
+      if (submit) {
+        toast.success("Submitted for review.");
+        router.push(`/attendance-corrections/${result.id}`);
+        return;
       }
-      router.push(`/attendance-corrections/${id}`);
+      toast.success("Draft saved.");
+      // Reload the draft from the server, so the documents just uploaded show
+      // as saved. The page keys this form on the draft's last save, so it
+      // starts over from what was stored.
+      if (draft?.id === result.id) {
+        router.refresh();
+      } else {
+        router.replace(`/attendance-corrections/new?draft=${result.id}`);
+      }
+      setSubmitting(false);
     } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : "Could not submit the request.",
-      );
+      toast.error(e instanceof Error ? e.message : "Could not save.");
       setSubmitting(false);
     }
+  };
+
+  const handleDeleteDraft = async () => {
+    if (!draft) return;
+    setDeleting(true);
+    const result = await deleteCorrectionDraft(draft.id);
+    if ("error" in result) {
+      toast.error(result.error);
+      setDeleting(false);
+      return;
+    }
+    toast.success("Draft deleted.");
+    router.push("/attendance-corrections");
   };
 
   return (
@@ -671,6 +774,8 @@ export function CorrectionRequestForm({
                       id="employee"
                       variant="outline"
                       role="combobox"
+                      // A draft's documents are filed under its employee.
+                      disabled={!!draft}
                       className="w-full justify-between font-normal"
                     />
                   }
@@ -1120,7 +1225,7 @@ export function CorrectionRequestForm({
             <div className="space-y-2">
               <Label htmlFor="proof">
                 Supporting documents
-                {directApply && (
+                {proofOptional && (
                   <span className="ml-1 font-normal text-muted-foreground">
                     (optional)
                   </span>
@@ -1130,32 +1235,75 @@ export function CorrectionRequestForm({
                 id="proof"
                 proofs={proofs}
                 onChange={setProofs}
-                disabled={submitting}
+                saved={savedProofs}
+                onRemoveSaved={(path) =>
+                  setSavedProofs((prev) => prev.filter((p) => p.path !== path))
+                }
+                disabled={submitting || deleting}
               />
               <p className="text-xs text-muted-foreground">
                 PDF, JPEG or PNG, up to {MAX_PROOF_FILES} files of 10 MB each — the
                 office order, duty roster or
                 certification that backs this correction.{" "}
-                {directApply
-                  ? "Attach them where they exist; they are kept with the record either way."
-                  : "Required."}
+                {proofOptional
+                  ? "Attach them where they exist; they are kept with the request either way."
+                  : "Required to submit; a draft can be saved without them."}
               </p>
             </div>
-            {directApply && (
-              <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-amber-700">
-                This applies as soon as you save — there is no approval step.
-                The days are written, locked against biometric re-imports, and
-                recorded against your name.
-              </p>
-            )}
-            <div className="flex justify-end">
-              <Button onClick={handleSubmit} disabled={submitting}>
+            <p className="text-xs text-muted-foreground">
+              <strong>Save as draft</strong> keeps this for later — only you can
+              see it. <strong>Submit for review</strong> sends it to HR / the DTR
+              Manager; nothing reaches the DTR until they approve it.
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {draft && (
+                <AlertDialog>
+                  <AlertDialogTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        className="mr-auto text-destructive"
+                        disabled={submitting || deleting}
+                      />
+                    }
+                  >
+                    {deleting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
+                    Delete draft
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Delete this draft?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        The draft and its attached documents are removed. This
+                        cannot be undone.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction onClick={handleDeleteDraft}>
+                        Delete draft
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+              <Button
+                variant="outline"
+                onClick={() => handleSave("draft")}
+                disabled={submitting || deleting}
+              >
+                Save as draft
+              </Button>
+              <Button
+                onClick={() => handleSave("submit")}
+                disabled={submitting || deleting}
+              >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                {uploading
-                  ? "Uploading documents…"
-                  : directApply
-                    ? "Save attendance"
-                    : "Submit for review"}
+                {uploading ? "Uploading documents…" : "Submit for review"}
               </Button>
             </div>
           </CardContent>

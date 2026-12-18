@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/actions/auth-actions";
 import { logAudit } from "@/lib/audit";
 import { canDirectApplyAttendanceCorrection, canFileAttendanceCorrection, canReadOwnDeptCorrections, canRequestAttendanceCorrection, canReviewAttendanceCorrection, RoleInput } from "@/lib/auth-helpers";
 import {
+  correctionDraftSchema,
   correctionRequestSchema,
   type CorrectionRequestInput,
 } from "@/lib/validations/attendance-correction-schema";
@@ -48,14 +49,6 @@ const UUID_RE =
 // read the server log for the digest. Returning the message keeps it intact.
 export interface CorrectionActionError {
   error: string;
-}
-
-/** The message off an Error, a PostgrestError, or anything else thrown. */
-function messageOf(e: unknown): string {
-  if (e && typeof e === "object" && "message" in e) {
-    return String((e as { message: unknown }).message);
-  }
-  return "Unexpected error";
 }
 
 // Server-side breadcrumb for the cases no message can explain by itself. The
@@ -369,9 +362,13 @@ export interface CorrectionProofFile {
 // Authority is checked here, not at the edge: the token is issued only for a
 // path under an employee this caller may file for, and only to a caller who may
 // file at all.
+//
+// With a draftId the files go into that draft's own folder, numbered after the
+// ones already there, so a draft collects its documents over several saves.
 export async function createProofUploadTicket(
   employeeId: string,
   filenames: string[],
+  draftId: string | null = null,
 ): Promise<ProofUploadTicket | CorrectionActionError> {
   const user = await getCurrentUser();
   if (!user || !canFileAttendanceCorrection(user)) {
@@ -385,11 +382,31 @@ export async function createProofUploadTicket(
     return { error: `Attach between 1 and ${MAX_PROOF_FILES} files.` };
   }
 
-  const requestId = crypto.randomUUID();
   const supabase = createAdminClient();
+  let requestId: string = crypto.randomUUID();
+  let offset = 0;
+  if (draftId) {
+    const draft = await loadOwnDraft(supabase, user.id, draftId);
+    if ("error" in draft) return draft;
+    if (draft.employee_id !== employeeId) {
+      return { error: "That draft belongs to another employee." };
+    }
+    requestId = draftId;
+    // Past the highest number already in the folder: an upload URL is refused
+    // for a path that is taken, and a removed file's number may still be in use
+    // until the save that drops it.
+    const { data: objects } = await supabase.storage
+      .from(PROOF_BUCKET)
+      .list(`${employeeId}/${draftId}`, { limit: 100 });
+    for (const o of objects ?? []) {
+      const n = Number(/^(\d+)-/.exec(o.name)?.[1] ?? 0);
+      if (n > offset) offset = n;
+    }
+  }
+
   const signed = await Promise.all(
     filenames.map(async (filename, index) => {
-      const path = proofObjectPath(employeeId, requestId, filename, index);
+      const path = proofObjectPath(employeeId, requestId, filename, offset + index);
       const { data, error } = await supabase.storage
         .from(PROOF_BUCKET)
         .createSignedUploadUrl(path);
@@ -409,23 +426,80 @@ export async function createProofUploadTicket(
   return { requestId, uploads };
 }
 
+interface DraftRow {
+  id: string;
+  employee_id: string;
+  proof_files: CorrectionProofFile[];
+}
+
+// A draft is its filer's alone: nobody else may read, edit, submit or delete it.
+async function loadOwnDraft(
+  supabase: ReturnType<typeof createAdminClient>,
+  userId: string,
+  draftId: string,
+): Promise<DraftRow | CorrectionActionError> {
+  if (!UUID_RE.test(draftId)) return { error: "That draft does not exist." };
+  const { data } = await supabase
+    .schema("hris")
+    .from("attendance_correction_requests")
+    .select("id, employee_id, status, requested_by, proof_files")
+    .eq("id", draftId)
+    .maybeSingle();
+  if (!data || data.requested_by !== userId) {
+    return { error: "That draft does not exist." };
+  }
+  if (data.status !== "draft") {
+    return { error: "That draft has already been submitted." };
+  }
+  return {
+    id: data.id,
+    employee_id: data.employee_id,
+    proof_files: (data.proof_files ?? []) as CorrectionProofFile[],
+  };
+}
+
+/** Saves the form as a draft: nobody else sees it, and it holds no dates. */
+export async function saveCorrectionDraft(
+  input: CorrectionRequestInput,
+  proof: CorrectionProofRef | null,
+  draftId: string | null = null,
+): Promise<{ id: string } | CorrectionActionError> {
+  return fileCorrection(input, proof, draftId, "draft");
+}
+
+/**
+ * Submits the form for review. It becomes a pending request in the reviewers'
+ * queue (HR Admin / DTR Manager); nothing reaches the DTR until one approves it.
+ * With a draftId, that draft is what gets submitted.
+ */
 export async function createCorrectionRequest(
   input: CorrectionRequestInput,
   proof: CorrectionProofRef | null,
-): Promise<
-  | { id: string; directApply: boolean; outcome: "applied" | "needs_rebase" | null }
-  | CorrectionActionError
-> {
+  draftId: string | null = null,
+): Promise<{ id: string } | CorrectionActionError> {
+  return fileCorrection(input, proof, draftId, "submit");
+}
+
+async function fileCorrection(
+  input: CorrectionRequestInput,
+  proof: CorrectionProofRef | null,
+  draftId: string | null,
+  mode: "draft" | "submit",
+): Promise<{ id: string } | CorrectionActionError> {
+  const submit = mode === "submit";
   const user = await getCurrentUser();
   if (!user || !canFileAttendanceCorrection(user)) {
     return { error: "You are not allowed to file a correction." };
   }
-  // Whether this filing applies on submit or waits for a reviewer is decided
-  // HERE, from the caller's role — never from anything the client sends.
-  const directApply = canDirectApplyAttendanceCorrection(user.roles);
-  const parsedResult = correctionRequestSchema.safeParse(input);
+  // The roles that used to apply on save may still submit without a document:
+  // they are the party that would have judged it. Decided HERE from the role,
+  // never from anything the client sends. Every filing waits for a reviewer.
+  const proofWaived = canDirectApplyAttendanceCorrection(user.roles);
+  const parsedResult = (
+    submit ? correctionRequestSchema : correctionDraftSchema
+  ).safeParse(input);
   if (!parsedResult.success) {
-    logFailure("createCorrectionRequest/validation", parsedResult.error);
+    logFailure("fileCorrection/validation", parsedResult.error);
     return {
       error:
         parsedResult.error.issues[0]?.message ??
@@ -438,7 +512,7 @@ export async function createCorrectionRequest(
     ...parsedResult.data,
     items: parsedResult.data.items.filter((i) => !isBlankCreateItem(i)),
   };
-  if (parsed.items.length === 0) {
+  if (submit && parsed.items.length === 0) {
     return {
       error:
         "None of the included days has a time, a reason, or Clear as off — there is nothing to correct.",
@@ -458,16 +532,26 @@ export async function createCorrectionRequest(
   ]);
   if (windowFailure) return { error: windowFailure };
 
-  // Proof is mandatory for a department filing and optional for direct-apply:
-  // the document is what lets HR trust an assertion it cannot verify, and a
-  // reviewer-level role filing directly is the party that would have judged it.
-  // Migration 068's acr_proof_unless_direct enforces the same rule in the
-  // schema, so this cannot be bypassed by calling the action directly.
-  if (!proof?.files.length && !directApply) {
+  // Proof is mandatory for a department's submission. Migration 120's
+  // acr_proof_unless_direct enforces the same rule in the schema, so this
+  // cannot be bypassed by calling the action directly. A draft may wait for it.
+  if (submit && !proof?.files.length && !proofWaived) {
     return { error: "A supporting document is required" };
   }
 
   const supabase = createAdminClient();
+
+  let draft: DraftRow | null = null;
+  if (draftId) {
+    const loaded = await loadOwnDraft(supabase, user.id, draftId);
+    if ("error" in loaded) return loaded;
+    // The documents live under the employee's folder, so a draft keeps its
+    // employee. Start a new request to file for someone else.
+    if (loaded.employee_id !== parsed.employee_id) {
+      return { error: "A draft's employee cannot be changed." };
+    }
+    draft = loaded;
+  }
 
   // The documents were uploaded by the browser (see createProofUploadTicket);
   // what arrives here is a claim about objects in the bucket. Verify the claim
@@ -476,16 +560,19 @@ export async function createCorrectionRequest(
   // read back from Storage instead of taken from the client. The request id
   // comes from the ticket too, so a replayed one collides with the primary key
   // of the row it already created.
-  const requestId = proof?.requestId ?? crypto.randomUUID();
+  const requestId = draft?.id ?? proof?.requestId ?? crypto.randomUUID();
   const claimed = proof?.files ?? [];
-  // Every refusal from here on leaves the uploaded documents behind unless they are
-  // cleaned up: the browser put them in the bucket before this action ran, and
-  // nothing else will ever reference them.
+  const previouslySaved = new Set((draft?.proof_files ?? []).map((f) => f.path));
+  // Every refusal from here on leaves the newly uploaded documents behind unless
+  // they are cleaned up: the browser put them in the bucket before this action
+  // ran, and nothing else will ever reference them. A draft's saved documents
+  // are not touched — the draft still holds them.
   const discardProof = async () => {
-    if (claimed.length > 0) {
+    const fresh = claimed.filter((f) => !previouslySaved.has(f.path));
+    if (fresh.length > 0) {
       await supabase.storage
         .from(PROOF_BUCKET)
-        .remove(claimed.map((f) => f.path));
+        .remove(fresh.map((f) => f.path));
     }
   };
   const proofFiles: CorrectionProofFile[] = [];
@@ -494,6 +581,7 @@ export async function createCorrectionRequest(
     const names = claimed.map((f) => f.path.slice(folder.length + 1));
     if (
       !UUID_RE.test(proof.requestId) ||
+      proof.requestId !== requestId ||
       claimed.length > MAX_PROOF_FILES ||
       new Set(names).size !== names.length ||
       claimed.some((f) => !f.path.startsWith(`${folder}/`)) ||
@@ -514,7 +602,7 @@ export async function createCorrectionRequest(
       if (!object) {
         await discardProof();
         return {
-          error: `${file.filename} did not finish uploading. Submit again.`,
+          error: `${file.filename} did not finish uploading. Try again.`,
         };
       }
       const size = (object.metadata?.size as number | undefined) ?? null;
@@ -538,10 +626,12 @@ export async function createCorrectionRequest(
     .single();
   const departmentId = emp?.detailed_department_id ?? emp?.department_id ?? null;
 
-  // Snapshot every targeted row BEFORE inserting, so the drift check has a
+  // Snapshot every targeted row BEFORE writing, so the drift check has a
   // baseline taken at the same moment the requester saw the data. Items with a
   // null attendance_log_id are CREATE items — there is no row to snapshot, and
   // their drift rule is "has a row appeared since?", checked at apply time.
+  // A draft is snapshotted too, but the baseline that counts is the one taken
+  // when it is submitted, which rewrites every item.
   const logIds = parsed.items
     .map((i) => i.attendance_log_id)
     .filter((v): v is string => !!v);
@@ -554,7 +644,7 @@ export async function createCorrectionRequest(
           .select("id, time_in_am, time_out_am, time_in_pm, time_out_pm, schedule_id, source")
           .in("id", logIds);
   if (logErr) {
-    logFailure("createCorrectionRequest/snapshot", logErr);
+    logFailure("fileCorrection/snapshot", logErr);
     await discardProof();
     return { error: `Could not read those days: ${logErr.message}` };
   }
@@ -562,184 +652,214 @@ export async function createCorrectionRequest(
   if (byId.size !== logIds.length) {
     await discardProof();
     return {
-      error: "Some of those days no longer have an attendance record",
-    };
-  }
-
-  // A CREATE item is only valid while the date really has no row. Re-check here
-  // rather than trusting the grid the requester loaded, which may be minutes
-  // old. The same check runs again inside apply_attendance_correction, because
-  // an import can land between submitting and approving.
-  const createDates = parsed.items
-    .filter((i) => !i.attendance_log_id)
-    .map((i) => i.duty_date);
-  if (createDates.length > 0) {
-    const { data: clashes, error: clashErr } = await supabase
-      .schema("hris")
-      .from("attendance_logs")
-      .select("date")
-      .eq("employee_id", parsed.employee_id)
-      .in("date", createDates);
-    if (clashErr) {
-      logFailure("createCorrectionRequest/create-clash", clashErr);
-      await discardProof();
-      return { error: `Could not read those days: ${clashErr.message}` };
-    }
-    if ((clashes ?? []).length > 0) {
-      await discardProof();
-      return {
-        error:
-          "Attendance was recorded for one of those days while you were filling this in. Reload and try again.",
-      };
-    }
-  }
-
-  // A live request already claims some of these dates. The EXCLUDE constraint
-  // acr_no_overlapping_pending refuses the insert below either way, but that
-  // reads as a raw constraint violation; look it up first so the filer is told
-  // WHICH request is in the way and who filed it. Direct-apply is not exempt:
-  // the row is briefly 'pending' before it applies, so it takes the same lock —
-  // and a department's pending request over the same days is exactly the thing
-  // HR should decide on rather than quietly write past.
-  const { data: blocking } = await supabase
-    .schema("hris")
-    .from("attendance_correction_requests")
-    .select("date_from, date_to, status, requested_by_email")
-    .eq("employee_id", parsed.employee_id)
-    .in("status", ["pending", "needs_rebase"])
-    .lte("date_from", parsed.date_to)
-    .gte("date_to", parsed.date_from)
-    .limit(1)
-    .maybeSingle();
-  if (blocking) {
-    await discardProof();
-    const filer = blocking.requested_by_email
-      ? ` by ${blocking.requested_by_email}`
-      : "";
-    return {
       error:
-        `This employee already has a correction request awaiting review for ` +
-        `${blocking.date_from} to ${blocking.date_to}, filed${filer}. ` +
-        `Approve, reject or withdraw it first — those dates are held until it is decided.`,
+        "Some of those days no longer have an attendance record. Load the days again.",
     };
   }
 
-  const { error: reqError } = await supabase
-    .schema("hris")
-    .from("attendance_correction_requests")
-    .insert({
-      id: requestId,
-      employee_id: parsed.employee_id,
-      department_id: departmentId,
-      date_from: parsed.date_from,
-      date_to: parsed.date_to,
-      reason: parsed.reason,
-      direct_apply: directApply,
-      // The first document, which acr_proof_unless_direct reads; proof_files
-      // holds all of them (migration 112).
-      proof_path: proofFiles[0]?.path ?? null,
-      proof_filename: proofFiles[0]?.filename ?? null,
-      proof_mime: proofFiles[0]?.mime ?? null,
-      proof_size: proofFiles[0]?.size ?? null,
-      proof_files: proofFiles,
-      requested_by: user.id,
-      requested_by_email: user.email,
-    });
-  if (reqError) {
-    logFailure("createCorrectionRequest/insert", reqError);
-    await discardProof();
-    // The EXCLUDE constraint is the likely cause; say so in plain language. The
-    // lookup above catches this in almost every case — this is the race where a
-    // request landed between that read and this insert.
-    if (reqError.message.includes("acr_no_overlapping_pending")) {
-      return {
-        error:
-          "This employee already has a correction request covering some of those dates",
-      };
+  if (submit) {
+    // A CREATE item is only valid while the date really has no row. Re-check
+    // here rather than trusting the grid the requester loaded, which may be
+    // minutes (or, for a draft, days) old. The same check runs again inside
+    // apply_attendance_correction, because an import can land between
+    // submitting and approving.
+    const createDates = parsed.items
+      .filter((i) => !i.attendance_log_id)
+      .map((i) => i.duty_date);
+    if (createDates.length > 0) {
+      const { data: clashes, error: clashErr } = await supabase
+        .schema("hris")
+        .from("attendance_logs")
+        .select("date")
+        .eq("employee_id", parsed.employee_id)
+        .in("date", createDates);
+      if (clashErr) {
+        logFailure("fileCorrection/create-clash", clashErr);
+        await discardProof();
+        return { error: `Could not read those days: ${clashErr.message}` };
+      }
+      if ((clashes ?? []).length > 0) {
+        await discardProof();
+        return {
+          error:
+            "Attendance was recorded for one of those days since they were loaded. Load the days again and resubmit.",
+        };
+      }
     }
-    return { error: `Could not file the request: ${reqError.message}` };
-  }
 
-  const { error: itemError } = await supabase
-    .schema("hris")
-    .from("attendance_correction_items")
-    .insert(
-      parsed.items.map((i) => ({
-        request_id: requestId,
-        duty_date: i.duty_date,
-        attendance_log_id: i.attendance_log_id,
-        disposition: i.disposition,
-        proposed_schedule_id: i.proposed_schedule_id,
-        proposed_time_in_am: i.time_in_am,
-        proposed_time_out_am: i.time_out_am,
-        proposed_time_in_pm: i.time_in_pm,
-        proposed_time_out_pm: i.time_out_pm,
-        proposed_in_am_reason: i.reason_in_am,
-        proposed_out_am_reason: i.reason_out_am,
-        proposed_in_pm_reason: i.reason_in_pm,
-        proposed_out_pm_reason: i.reason_out_pm,
-        // `before` is NOT NULL. A CREATE item has no prior row, and an empty
-        // object is the honest snapshot of "nothing was there" — the apply
-        // function never compares it, keying off the null attendance_log_id.
-        before: i.attendance_log_id
-          ? snapshotOf(byId.get(i.attendance_log_id)!)
-          : {},
-      })),
-    );
-  if (itemError) {
-    // The request row above already committed and, being 'pending', holds
-    // the acr_no_overlapping_pending exclusivity lock on these dates. Leaving
-    // it behind (e.g. two items sharing a duty_date, which fails only the
-    // items insert via the UNIQUE (request_id, duty_date) constraint) would
-    // block every future request for this employee's range with no way for
-    // the caller to find and cancel it — the id is never returned on this
-    // path. Compensate by deleting the request (items cascade, though none
-    // were committed) and the uploaded proof before reporting.
-    logFailure("createCorrectionRequest/items", itemError);
-    await supabase
+    // A live request already claims some of these dates. The EXCLUDE constraint
+    // acr_no_overlapping_pending refuses the write below either way, but that
+    // reads as a raw constraint violation; look it up first so the filer is told
+    // WHICH request is in the way and who filed it. Drafts hold no claim.
+    const { data: blocking } = await supabase
       .schema("hris")
       .from("attendance_correction_requests")
-      .delete()
-      .eq("id", requestId);
-    await discardProof();
-    return { error: `Could not file those days: ${itemError.message}` };
-  }
-
-  // Direct-apply: commit the days now, through the same code an approving
-  // reviewer runs. The request row exists and is briefly 'pending', so the
-  // drift checks and the transactional RPC behave identically — the only
-  // difference is that nobody else had to press Approve.
-  //
-  // If this leaves the request live (a needs_rebase outcome, or a throw), that
-  // is deliberately NOT rolled back: the row stays visible in the list as a
-  // pending request the filer can retry or withdraw, rather than vanishing
-  // with the days silently unwritten.
-  let outcome: "applied" | "needs_rebase" | null = null;
-  if (directApply) {
-    try {
-      outcome = await applyCorrectionItems(
-        supabase,
-        requestId,
-        parsed.employee_id,
-        { id: user.id, email: user.email },
-        parsed.reason,
-      );
-    } catch (e) {
-      logFailure("createCorrectionRequest/apply", e);
+      .select("date_from, date_to, status, requested_by_email")
+      .eq("employee_id", parsed.employee_id)
+      .in("status", ["pending", "needs_rebase"])
+      .lte("date_from", parsed.date_to)
+      .gte("date_to", parsed.date_from)
+      .limit(1)
+      .maybeSingle();
+    if (blocking) {
+      await discardProof();
+      const filer = blocking.requested_by_email
+        ? ` by ${blocking.requested_by_email}`
+        : "";
       return {
         error:
-          `The request was filed but writing those days failed: ${messageOf(e)}. ` +
-          `It is waiting in Attendance Corrections — open it and approve it to finish, or withdraw it.`,
+          `This employee already has a correction request awaiting review for ` +
+          `${blocking.date_from} to ${blocking.date_to}, filed${filer}. ` +
+          `It must be approved, rejected or withdrawn first — those dates are held until it is decided.`,
       };
     }
+  }
+
+  const now = new Date().toISOString();
+  const row = {
+    employee_id: parsed.employee_id,
+    department_id: departmentId,
+    date_from: parsed.date_from,
+    date_to: parsed.date_to,
+    reason: parsed.reason,
+    status: submit ? "pending" : "draft",
+    direct_apply: false,
+    proof_waived: proofWaived,
+    // The first document, which acr_proof_unless_direct reads; proof_files
+    // holds all of them (migration 112).
+    proof_path: proofFiles[0]?.path ?? null,
+    proof_filename: proofFiles[0]?.filename ?? null,
+    proof_mime: proofFiles[0]?.mime ?? null,
+    proof_size: proofFiles[0]?.size ?? null,
+    proof_files: proofFiles,
+    requested_by: user.id,
+    requested_by_email: user.email,
+    // The queue is ordered by this: a submitted draft is filed when submitted,
+    // not when it was first saved.
+    requested_at: now,
+    updated_at: now,
+  };
+  const overlapMessage =
+    "This employee already has a correction request covering some of those dates";
+
+  if (draft) {
+    // Scoped to status 'draft' so a double-click cannot submit it twice.
+    const { data: updated, error: updError } = await supabase
+      .schema("hris")
+      .from("attendance_correction_requests")
+      .update(row)
+      .eq("id", draft.id)
+      .eq("status", "draft")
+      .select("id");
+    if (updError || (updated ?? []).length === 0) {
+      logFailure("fileCorrection/update", updError);
+      await discardProof();
+      if (updError?.message.includes("acr_no_overlapping_pending")) {
+        return { error: overlapMessage };
+      }
+      return {
+        error: updError
+          ? `Could not save: ${updError.message}`
+          : "That draft has already been submitted.",
+      };
+    }
+    const { error: delError } = await supabase
+      .schema("hris")
+      .from("attendance_correction_items")
+      .delete()
+      .eq("request_id", draft.id);
+    if (delError) {
+      logFailure("fileCorrection/clear-items", delError);
+      return { error: `Could not save those days: ${delError.message}` };
+    }
+  } else {
+    const { error: reqError } = await supabase
+      .schema("hris")
+      .from("attendance_correction_requests")
+      .insert({ id: requestId, ...row });
+    if (reqError) {
+      logFailure("fileCorrection/insert", reqError);
+      await discardProof();
+      // The EXCLUDE constraint is the likely cause; say so in plain language.
+      // The lookup above catches this in almost every case — this is the race
+      // where a request landed between that read and this insert.
+      if (reqError.message.includes("acr_no_overlapping_pending")) {
+        return { error: overlapMessage };
+      }
+      return { error: `Could not file the request: ${reqError.message}` };
+    }
+  }
+
+  if (parsed.items.length > 0) {
+    const { error: itemError } = await supabase
+      .schema("hris")
+      .from("attendance_correction_items")
+      .insert(
+        parsed.items.map((i) => ({
+          request_id: requestId,
+          duty_date: i.duty_date,
+          attendance_log_id: i.attendance_log_id,
+          disposition: i.disposition,
+          proposed_schedule_id: i.proposed_schedule_id,
+          proposed_time_in_am: i.time_in_am,
+          proposed_time_out_am: i.time_out_am,
+          proposed_time_in_pm: i.time_in_pm,
+          proposed_time_out_pm: i.time_out_pm,
+          proposed_in_am_reason: i.reason_in_am,
+          proposed_out_am_reason: i.reason_out_am,
+          proposed_in_pm_reason: i.reason_in_pm,
+          proposed_out_pm_reason: i.reason_out_pm,
+          // `before` is NOT NULL. A CREATE item has no prior row, and an empty
+          // object is the honest snapshot of "nothing was there" — the apply
+          // function never compares it, keying off the null attendance_log_id.
+          before: i.attendance_log_id
+            ? snapshotOf(byId.get(i.attendance_log_id)!)
+            : {},
+        })),
+      );
+    if (itemError) {
+      logFailure("fileCorrection/items", itemError);
+      if (draft) {
+        // The row is already updated. A submitted request with no days would
+        // hold the date lock for nothing, so put it back to a draft; the form
+        // still has every day on screen to save again.
+        await supabase
+          .schema("hris")
+          .from("attendance_correction_requests")
+          .update({ status: "draft", updated_at: new Date().toISOString() })
+          .eq("id", draft.id);
+      } else {
+        // The new row, if 'pending', holds the acr_no_overlapping_pending lock
+        // on these dates. Leaving it behind (e.g. two items sharing a duty_date,
+        // which fails only the items insert via UNIQUE (request_id, duty_date))
+        // would block every future request for this employee's range with no
+        // way for the caller to find it — the id is never returned on this
+        // path. Delete it (items cascade, though none were committed) and the
+        // uploaded proof before reporting.
+        await supabase
+          .schema("hris")
+          .from("attendance_correction_requests")
+          .delete()
+          .eq("id", requestId);
+        await discardProof();
+      }
+      return { error: `Could not save those days: ${itemError.message}` };
+    }
+  }
+
+  // Documents removed from the draft since it was last saved.
+  const kept = new Set(proofFiles.map((f) => f.path));
+  const dropped = [...previouslySaved].filter((p) => !kept.has(p));
+  if (dropped.length > 0) {
+    await supabase.storage.from(PROOF_BUCKET).remove(dropped);
   }
 
   await logAudit({
     userId: user.id,
     userEmail: user.email,
-    action: directApply
-      ? "attendance_correction_direct_applied"
-      : "attendance_correction_requested",
+    action: submit
+      ? "attendance_correction_requested"
+      : "attendance_correction_draft_saved",
     tableName: "attendance_correction_requests",
     recordId: requestId,
     newValues: {
@@ -747,19 +867,125 @@ export async function createCorrectionRequest(
       date_from: parsed.date_from,
       date_to: parsed.date_to,
       days: parsed.items.length,
-      direct_apply: directApply,
       proof_count: proofFiles.length,
       has_proof: proofFiles.length > 0,
-      ...(outcome ? { outcome } : {}),
+      ...(draft ? { from_draft: true } : {}),
     },
   });
 
   revalidatePath("/attendance-corrections");
-  if (directApply) revalidatePath("/attendance");
-  return { id: requestId, directApply, outcome };
+  return { id: requestId };
+}
+
+/** A draft, for the form to pick up where it was left. Filer only. */
+export async function getCorrectionDraft(id: string): Promise<
+  | {
+      request: {
+        id: string;
+        employee_id: string;
+        date_from: string;
+        date_to: string;
+        reason: string;
+        updated_at: string;
+      };
+      items: CorrectionItemRow[];
+      proofs: (CorrectionProofFile & { url: string | null })[];
+    }
+  | null
+> {
+  const user = await getCurrentUser();
+  if (!user || !canFileAttendanceCorrection(user)) return null;
+  const supabase = createAdminClient();
+  const draft = await loadOwnDraft(supabase, user.id, id);
+  if ("error" in draft) return null;
+
+  const [{ data: request }, { data: items }] = await Promise.all([
+    supabase
+      .schema("hris")
+      .from("attendance_correction_requests")
+      .select("id, employee_id, date_from, date_to, reason, updated_at")
+      .eq("id", id)
+      .single(),
+    supabase
+      .schema("hris")
+      .from("attendance_correction_items")
+      .select("*")
+      .eq("request_id", id)
+      .order("duty_date"),
+  ]);
+  if (!request) return null;
+
+  // Thumbnails only; the form opens each through the proof route, which signs
+  // on click.
+  const { data: signed } =
+    draft.proof_files.length > 0
+      ? await supabase.storage
+          .from(PROOF_BUCKET)
+          .createSignedUrls(
+            draft.proof_files.map((f) => f.path),
+            60 * 10,
+          )
+      : { data: null };
+
+  return {
+    request: request as {
+      id: string;
+      employee_id: string;
+      date_from: string;
+      date_to: string;
+      reason: string;
+      updated_at: string;
+    },
+    items: (items ?? []) as unknown as CorrectionItemRow[],
+    proofs: draft.proof_files.map((f, i) => ({
+      ...f,
+      url: signed?.[i]?.signedUrl || null,
+    })),
+  };
+}
+
+/** Throws a draft away, with its documents. Filer only. */
+export async function deleteCorrectionDraft(
+  id: string,
+): Promise<{ ok: true } | CorrectionActionError> {
+  const user = await getCurrentUser();
+  if (!user || !canFileAttendanceCorrection(user)) {
+    return { error: "You are not allowed to file a correction." };
+  }
+  const supabase = createAdminClient();
+  const draft = await loadOwnDraft(supabase, user.id, id);
+  if ("error" in draft) return draft;
+
+  const { error } = await supabase
+    .schema("hris")
+    .from("attendance_correction_requests")
+    .delete()
+    .eq("id", id)
+    .eq("status", "draft");
+  if (error) {
+    logFailure("deleteCorrectionDraft", error);
+    return { error: `Could not delete the draft: ${error.message}` };
+  }
+  if (draft.proof_files.length > 0) {
+    await supabase.storage
+      .from(PROOF_BUCKET)
+      .remove(draft.proof_files.map((f) => f.path));
+  }
+
+  await logAudit({
+    userId: user.id,
+    userEmail: user.email,
+    action: "attendance_correction_draft_deleted",
+    tableName: "attendance_correction_requests",
+    recordId: id,
+    oldValues: { employee_id: draft.employee_id },
+  });
+  revalidatePath("/attendance-corrections");
+  return { ok: true };
 }
 
 export type CorrectionRequestStatus =
+  | "draft"
   | "pending"
   | "needs_rebase"
   | "approved"
@@ -804,6 +1030,8 @@ export async function listCorrectionRequests(): Promise<
     // GenericStringError. Same reason the other selects in this file are long
     // single lines.
     .select("*, employees!attendance_correction_requests_employee_id_fkey(first_name, last_name), departments(code, name)")
+    // A draft is its filer's alone — not the reviewers', not the department's.
+    .or(`status.neq.draft,requested_by.eq.${user.id}`)
     .order("requested_at", { ascending: false });
 
   if (canReviewAttendanceCorrection(user.roles)) {
@@ -886,6 +1114,8 @@ export async function getCorrectionRequest(id: string) {
   // nobody's reach beyond what they themselves submitted.
   const isFiler = !!request.requested_by && request.requested_by === user.id;
   if (!isReviewer && !isOwnDept && !isFiler) throw new Error("Unauthorized");
+  // A draft is its filer's alone until it is submitted.
+  if (request.status === "draft" && !isFiler) throw new Error("Unauthorized");
 
   const { data: items } = await supabase
     .schema("hris")

@@ -34,13 +34,21 @@ export default async function AttendanceCorrectionsPage() {
   // within each bucket the action's `requested_at DESC` ordering stands.
   // Requesters are tracking their own filings, so newest-first is right for
   // them and the list is left as returned.
+  //
+  // The caller's own drafts go on top for everyone — nobody else can see them,
+  // and they are the work still in the caller's hands.
   const LIVE = ["pending", "needs_rebase"];
-  const rows = isReviewer
-    ? [
-        ...requests.filter((r) => LIVE.includes(r.status)),
-        ...requests.filter((r) => !LIVE.includes(r.status)),
-      ]
-    : requests;
+  const drafts = requests.filter((r) => r.status === "draft");
+  const filed = requests.filter((r) => r.status !== "draft");
+  const rows = [
+    ...drafts,
+    ...(isReviewer
+      ? [
+          ...filed.filter((r) => LIVE.includes(r.status)),
+          ...filed.filter((r) => !LIVE.includes(r.status)),
+        ]
+      : filed),
+  ];
 
   const liveCount = requests.filter((r) => LIVE.includes(r.status)).length;
 
@@ -58,9 +66,9 @@ export default async function AttendanceCorrectionsPage() {
             Attendance Corrections
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {isDirect
-              ? "Record attendance directly, and review the proof-backed requests departments file. Yours apply on save; theirs wait for your approval."
-              : "File proof-backed corrections to your department's attendance. HR reviews every request before it reaches the DTR."}
+            {isReviewer
+              ? "Review the correction requests filed to the DTR. Nothing reaches the DTR until it is approved."
+              : "File corrections to attendance. Save a draft to finish later; a submitted request reaches the DTR once HR / the DTR Manager approves it."}
           </p>
         </div>
         {canRequest && (
@@ -74,7 +82,7 @@ export default async function AttendanceCorrectionsPage() {
             <Link href="/attendance-corrections/new">
               <Button size="sm">
                 <Plus className="h-4 w-4" />
-                {isDirect ? "Record Attendance" : "New Request"}
+                New Request
               </Button>
             </Link>
           </div>
@@ -98,6 +106,7 @@ export default async function AttendanceCorrectionsPage() {
             id: "status",
             title: "Status",
             options: [
+              { label: "Draft", value: "draft" },
               { label: "Pending", value: "pending" },
               { label: "Needs update", value: "needs_rebase" },
               { label: "Approved", value: "approved" },

@@ -667,3 +667,69 @@ test("migration 095 removes only the blank locked rows a correction created", as
   assert.equal(audit!.length, 1, "the removed row is kept in the audit log");
   await admin.from("audit_log").delete().eq("record_id", damaged!.id);
 });
+
+// --- Migration 120: drafts -----------------------------------------------------
+
+test("a draft may be saved with no proof and no reason yet", async () => {
+  const date = "2026-11-10";
+  const { data, error } = await admin.from("attendance_correction_requests").insert({
+    employee_id: EMPLOYEE, date_from: date, date_to: date,
+    reason: "", status: "draft", direct_apply: false,
+    proof_path: null, proof_filename: null,
+    requested_by_email: "dept@example.gov",
+  }).select("id, status").single();
+  assert.equal(error, null);
+  assert.equal(data!.status, "draft");
+  SEEDED_REQUEST_IDS.push(data!.id as string);
+
+  // Submitting it without a document is refused by the schema, not just the app.
+  const { error: submitError } = await admin
+    .from("attendance_correction_requests")
+    .update({ status: "pending" })
+    .eq("id", data!.id);
+  assert.notEqual(submitError, null);
+  assert.match(submitError!.message, /acr_proof_unless_direct/);
+});
+
+test("a proof-waived role may submit with no document, and still waits for review", async () => {
+  const date = "2026-11-11";
+  const { data, error } = await admin.from("attendance_correction_requests").insert({
+    employee_id: EMPLOYEE, date_from: date, date_to: date,
+    reason: "verified against the logbook", status: "pending",
+    direct_apply: false, proof_waived: true,
+    proof_path: null, proof_filename: null,
+    requested_by_email: "hr@example.gov",
+  }).select("id, status, applied_at").single();
+  assert.equal(error, null);
+  assert.equal(data!.status, "pending");
+  assert.equal(data!.applied_at, null);
+  SEEDED_REQUEST_IDS.push(data!.id as string);
+});
+
+test("a draft holds no claim on its dates; submitting it takes the claim", async () => {
+  const date = "2026-11-12";
+  const insert = (status: string) =>
+    admin.from("attendance_correction_requests").insert({
+      employee_id: EMPLOYEE, date_from: date, date_to: date,
+      reason: "Night rotation per Office Order 2026-114", status,
+      proof_path: "x/y.pdf", proof_filename: "y.pdf",
+      requested_by_email: "dept@example.gov",
+    }).select("id").single();
+
+  const draft = await insert("draft");
+  assert.equal(draft.error, null);
+  SEEDED_REQUEST_IDS.push(draft.data!.id as string);
+
+  // A pending request over the same day is still accepted next to the draft…
+  const pending = await insert("pending");
+  assert.equal(pending.error, null, "a draft must not block a submission");
+  SEEDED_REQUEST_IDS.push(pending.data!.id as string);
+
+  // …and the draft cannot then be submitted over it.
+  const { error } = await admin
+    .from("attendance_correction_requests")
+    .update({ status: "pending" })
+    .eq("id", draft.data!.id);
+  assert.notEqual(error, null);
+  assert.match(error!.message, /acr_no_overlapping_pending/);
+});

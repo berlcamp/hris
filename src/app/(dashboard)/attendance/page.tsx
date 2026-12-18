@@ -65,12 +65,13 @@ export default async function AttendancePage() {
           {/* Recording attendance by hand lives in the corrections module now:
               one screen, one audit trail, and rows protected from a later
               biometric overwrite. The role set is unchanged — the direct-apply
-              roles are exactly the old MANUAL_ENTRY_ROLES. */}
+              roles are exactly the old MANUAL_ENTRY_ROLES. Since migration 120
+              what they file is a request a reviewer approves, like anyone's. */}
           {canEnterManually && (
             <Link href="/attendance-corrections/new">
               <Button size="sm">
                 <Plus className="h-4 w-4" />
-                Record Attendance
+                New Correction
               </Button>
             </Link>
           )}

@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { getCurrentUser } from "@/lib/actions/auth-actions";
 import {
   getCorrectableEmployees,
+  getCorrectionDraft,
+  getCorrectionDraftDays,
   getCorrectionWindow,
 } from "@/lib/actions/attendance-correction-actions";
 import { getSchedules } from "@/lib/actions/schedule-actions";
@@ -13,14 +15,17 @@ import {
   canDirectApplyAttendanceCorrection,
   canFileAttendanceCorrection,
 } from "@/lib/auth-helpers";
-import { CorrectionRequestForm } from "@/components/attendance-corrections/correction-request-form";
+import {
+  CorrectionRequestForm,
+  type CorrectionFormDraft,
+} from "@/components/attendance-corrections/correction-request-form";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default async function NewCorrectionRequestPage({
   searchParams,
 }: {
-  searchParams: Promise<{ employee?: string; date?: string }>;
+  searchParams: Promise<{ employee?: string; date?: string; draft?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
@@ -31,16 +36,52 @@ export default async function NewCorrectionRequestPage({
   // single-entry form. Keeps that a one-click path. Validated here rather than
   // trusted: these only preselect a picker, and the actions re-authorise the
   // employee independently, but a bad date would put the grid in a broken state.
-  const { employee, date } = await searchParams;
+  const { employee, date, draft: draftId } = await searchParams;
   const prefill = {
     employeeId: employee ?? null,
     date: date && ISO_DATE.test(date) ? date : null,
   };
-  // Reviewer-level roles file corrections that apply on submit; a department
-  // admin files a request that a reviewer must approve. Decided on the server
-  // and passed down purely so the form can say which it is — the action
-  // re-derives it from the role and never trusts this.
-  const directApply = canDirectApplyAttendanceCorrection(user.roles);
+  // Every filing waits for a reviewer. The roles that used to apply on save
+  // (HR / DTR / OCM) may still submit without a supporting document. Passed
+  // down only so the form can say so — the actions re-derive it from the role.
+  const proofOptional = canDirectApplyAttendanceCorrection(user.roles);
+
+  // Picking up a saved draft. Only its filer gets one back; anyone else, or a
+  // draft already submitted, lands on the list.
+  let draft: CorrectionFormDraft | null = null;
+  let draftKey = "new";
+  if (draftId) {
+    const saved = await getCorrectionDraft(draftId);
+    if (!saved) redirect("/attendance-corrections");
+    const { request } = saved;
+    // Loaded fresh, so the grid shows the days as they are now. Null if the
+    // range has since fallen outside the correction window: the form then
+    // asks for Load days, which says why.
+    const days = await getCorrectionDraftDays(
+      request.employee_id,
+      request.date_from,
+      request.date_to,
+    ).catch(() => null);
+    draft = {
+      id: request.id,
+      employeeId: request.employee_id,
+      dateFrom: request.date_from,
+      dateTo: request.date_to,
+      reason: request.reason,
+      items: saved.items,
+      proofs: saved.proofs.map((p, i) => ({
+        path: p.path,
+        filename: p.filename,
+        mime: p.mime,
+        thumbUrl: p.url,
+        href: `/attendance-corrections/${request.id}/proof/${i}`,
+      })),
+      days,
+    };
+    // A new save changes updated_at, which remounts the form from what was
+    // stored — see handleSave.
+    draftKey = `${request.id}:${request.updated_at}`;
+  }
 
   // Null for a direct-apply role — they have no date limit. For a department
   // admin it is the payroll months still being closed, derived from the server's
@@ -61,12 +102,12 @@ export default async function NewCorrectionRequestPage({
         </Link>
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
-            {directApply ? "Record Attendance" : "New Correction Request"}
+            {draft ? "Draft Correction Request" : "New Correction Request"}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {directApply
-              ? "Record or correct attendance for any active employee. Changes apply as soon as you save."
-              : "Fix misread or incomplete attendance days for anyone in your department. HR reviews every request before anything reaches the DTR."}
+            Fix misread or incomplete attendance days. Save as a draft to
+            finish later, or submit it for review — HR / the DTR Manager
+            approves every request before anything reaches the DTR.
           </p>
         </div>
       </div>
@@ -85,11 +126,13 @@ export default async function NewCorrectionRequestPage({
         </div>
       ) : (
         <CorrectionRequestForm
+          key={draftKey}
           employees={employees}
           schedules={schedules}
-          directApply={directApply}
+          proofOptional={proofOptional}
           correctionWindow={correctionWindow}
           prefill={prefill}
+          draft={draft}
         />
       )}
     </div>
