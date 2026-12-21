@@ -779,14 +779,15 @@ export async function createLeaveApplication(input: {
     .single();
 
   // Credits are counted per year and a leave is charged to its start date's
-  // year, so a leave may not run into the next year: file one per year. SLBW
-  // is the exception (CROSS_YEAR_LEAVE_CODES): one case, charged whole to
-  // the start date's year.
+  // year, so a leave may not run into the next year: file one per year. The
+  // exceptions are charged whole to the start date's year: SLBW (one case),
+  // and VL/SL filed in that year (FILING_YEAR_LEAVE_CODES).
   const yearError = crossYearLeaveError(
     input.leave_dates && input.leave_dates.length > 0
       ? input.leave_dates
       : [input.start_date, input.end_date],
     leaveType?.code,
+    dateFiled ?? manilaToday(),
   );
   if (yearError) return { error: yearError };
 

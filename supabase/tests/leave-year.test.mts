@@ -77,6 +77,28 @@ test("SLBW may run into the next year as one application", () => {
   // Charged whole to the start date's year.
   assert.equal(creditYearFor(dates, "2026-12-17"), 2026);
   // Other types still split at the year boundary.
-  assert.ok(crossYearLeaveError(dates, "VL"));
+  assert.ok(crossYearLeaveError(dates, "SPL"));
   assert.ok(crossYearLeaveError(dates, null));
+});
+
+test("VL and SL filed in the start year may run into the next year", () => {
+  const dates = ["2027-01-04", "2026-12-29"];
+  for (const code of ["VL", "SL"]) {
+    assert.equal(crossYearLeaveError(dates, code, "2026-12-21"), null);
+    // Filed after the year turned, or filing date unknown: one per year.
+    assert.ok(crossYearLeaveError(dates, code, "2027-01-05"));
+    assert.ok(crossYearLeaveError(dates, code));
+  }
+  assert.equal(creditYearFor(dates, "2026-12-21"), 2026);
+});
+
+test("credits that lapse yearly stay split even when filed in the start year", () => {
+  for (const code of ["SPL", "WL", "FL"]) {
+    assert.ok(crossYearLeaveError(["2026-12-29", "2027-01-04"], code, "2026-12-21"));
+  }
+});
+
+test("a VL may only reach the very next year", () => {
+  assert.ok(crossYearLeaveError(["2026-12-29", "2028-01-04"], "VL", "2026-12-21"));
+  assert.ok(crossYearLeaveError(["2026-12-29", "2027-01-04", "2028-01-04"], "VL", "2026-12-21"));
 });

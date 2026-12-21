@@ -136,9 +136,14 @@ export function LeaveApplicationForm({
   const today = manilaToday();
   const creditYear = creditYearFor(leaveDateStrings, today);
   const creditsProjected = isProjectedYear(creditYear, today);
-  // A leave may not run into another year: one application per year. SLBW is
-  // the exception: one continuous case, charged to the start date's year.
-  const yearError = crossYearLeaveError(leaveDateStrings, selectedLeaveType?.code);
+  // A leave may not run into another year: one application per year. SLBW, and
+  // VL/SL filed in the start date's year, are the exceptions: charged whole to
+  // the start date's year.
+  const yearError = crossYearLeaveError(
+    leaveDateStrings,
+    selectedLeaveType?.code,
+    dateFiledStr ?? today,
+  );
   const selectedYears = leaveYears(leaveDateStrings);
   const keepOnlyYear = (year: number) => {
     setSelectedDates((prev) => prev.filter((d) => leaveYearOf(format(d, "yyyy-MM-dd")) === year));
@@ -642,6 +647,12 @@ export function LeaveApplicationForm({
                         </span>
                       )}
                     </div>
+                    {!yearError && selectedYears.length > 1 && (
+                      <p className="mb-3 text-xs text-blue-700 dark:text-blue-400">
+                        This leave runs into {selectedYears[selectedYears.length - 1]}. All{" "}
+                        {workingDays} day(s) are charged to {creditYear} credits.
+                      </p>
+                    )}
                     {yearError && (
                       <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
                         <p>{yearError}</p>

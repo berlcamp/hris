@@ -66,17 +66,38 @@ export function datesInYear(dates: readonly string[], year: number): string[] {
 export const CROSS_YEAR_LEAVE_CODES: ReadonlySet<string> = new Set(["SLBW"]);
 
 /**
+ * Leave types that may run into the next year when filed in the start date's
+ * year: a Dec 2026 – Jan 2027 leave filed in 2026 is charged whole to 2026.
+ * Their unused balance carries over, so the January days only lower the
+ * carryover. Types that expire yearly (SPL, WL, FL, ...) stay split: charging
+ * them to the old year would spend credits that lapse on Dec 31.
+ */
+export const FILING_YEAR_LEAVE_CODES: ReadonlySet<string> = new Set(["VL", "SL"]);
+
+/**
  * Error for a leave whose dates run into another year, or null. Credits are
  * counted per year, so such a leave must be filed as one application per year,
- * except for CROSS_YEAR_LEAVE_CODES.
+ * except for CROSS_YEAR_LEAVE_CODES, and FILING_YEAR_LEAVE_CODES filed in the
+ * first date's year. `filedOn` is the date of filing (`YYYY-MM-DD`, Manila).
  */
 export function crossYearLeaveError(
   dates: readonly string[],
   code?: string | null,
+  filedOn?: string | null,
 ): string | null {
   if (code && CROSS_YEAR_LEAVE_CODES.has(code)) return null;
   const years = leaveYears(dates);
   if (years.length < 2) return null;
+  if (
+    code &&
+    FILING_YEAR_LEAVE_CODES.has(code) &&
+    filedOn &&
+    leaveYearOf(filedOn) === years[0] &&
+    years.length === 2 &&
+    years[1] === years[0] + 1
+  ) {
+    return null;
+  }
   const parts = years.map((y) => {
     const inYear = datesInYear(dates, y);
     return `${inYear.length} day(s) in ${y} (${rangeLabel(inYear)})`;
