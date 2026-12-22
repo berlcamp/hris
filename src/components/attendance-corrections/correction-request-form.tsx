@@ -71,6 +71,7 @@ import {
 import { commandSubstringFilter } from "@/lib/command-filter";
 import { employeeSearchKeywords } from "@/lib/employee-name-match";
 import type { ScheduleRow } from "@/lib/actions/schedule-actions";
+import { reasonOnDay } from "@/lib/schedule-resolver";
 import type { CorrectionItemFormValues } from "@/lib/validations/attendance-correction-schema";
 import {
   isBlankCreateItem,
@@ -122,6 +123,11 @@ const DAY_NAMES = [
   "Saturday",
 ];
 
+const inheritOption = (s: ScheduleLike) => ({
+  value: INHERIT,
+  label: `Default (${scheduleHoursLabel(s)})`,
+});
+
 interface DayDraft {
   include: boolean;
   scheduleId: string;
@@ -136,22 +142,27 @@ interface DayDraft {
 }
 
 function draftFor(day: CorrectionDraftDay): DayDraft {
-  // A weekend day with no punches at all defaults every slot to SATURDAY /
-  // SUNDAY, so it reads as a rest day rather than an absence
+  // A day the schedule calendar sets to OFF defaults every slot to OFF, and any
+  // other weekend day with no punches at all to SATURDAY / SUNDAY, so it reads as a rest day rather than an absence
   // (buildAttendanceRecord clears is_absent whenever any reason is set). Only
   // when the day is genuinely blank: if the employee punched, those times are
   // the point of the correction and must not be papered over with a label.
   const blank =
     !day.time_in_am && !day.time_out_am && !day.time_in_pm && !day.time_out_pm;
-  const weekend = weekendReasonFor(day.date);
-  const fallback = blank && weekend ? weekend : NO_REASON;
+  // A weekend the calendar rosters as a workday gets no default.
+  const dayDefault = day.off
+    ? "off"
+    : day.rest_day
+      ? weekendReasonFor(day.date)
+      : null;
+  const fallback = (blank && dayDefault) || NO_REASON;
 
   // A slot holds a time or a reason. A row saved before that rule can carry both;
   // the reason wins because it is what the DTR already prints for that slot.
-  const reasonInAm = day.time_in_am_reason ?? fallback;
-  const reasonOutAm = day.time_out_am_reason ?? fallback;
-  const reasonInPm = day.time_in_pm_reason ?? fallback;
-  const reasonOutPm = day.time_out_pm_reason ?? fallback;
+  const reasonInAm = reasonOnDay(day.time_in_am_reason, day.off) ?? fallback;
+  const reasonOutAm = reasonOnDay(day.time_out_am_reason, day.off) ?? fallback;
+  const reasonInPm = reasonOnDay(day.time_in_pm_reason, day.off) ?? fallback;
+  const reasonOutPm = reasonOnDay(day.time_out_pm_reason, day.off) ?? fallback;
   const timeUnless = (reason: string, time: string | null) =>
     reason === NO_REASON ? (time ?? "") : "";
 
@@ -174,7 +185,7 @@ function draftFor(day: CorrectionDraftDay): DayDraft {
 
 // A saved draft's day. A draft stores only the days that were included, so it
 // comes back included. A null pin is "Default": itemFor sends INHERIT as null.
-function draftFromItem(item: CorrectionItemRow): DayDraft {
+function draftFromItem(item: CorrectionItemRow, off: boolean): DayDraft {
   const t = (v: string | null) => (v ? v.slice(0, 5) : "");
   return {
     include: true,
@@ -183,10 +194,10 @@ function draftFromItem(item: CorrectionItemRow): DayDraft {
     time_out_am: t(item.proposed_time_out_am),
     time_in_pm: t(item.proposed_time_in_pm),
     time_out_pm: t(item.proposed_time_out_pm),
-    reason_in_am: item.proposed_in_am_reason ?? NO_REASON,
-    reason_out_am: item.proposed_out_am_reason ?? NO_REASON,
-    reason_in_pm: item.proposed_in_pm_reason ?? NO_REASON,
-    reason_out_pm: item.proposed_out_pm_reason ?? NO_REASON,
+    reason_in_am: reasonOnDay(item.proposed_in_am_reason, off) ?? NO_REASON,
+    reason_out_am: reasonOnDay(item.proposed_out_am_reason, off) ?? NO_REASON,
+    reason_in_pm: reasonOnDay(item.proposed_in_pm_reason, off) ?? NO_REASON,
+    reason_out_pm: reasonOnDay(item.proposed_out_pm_reason, off) ?? NO_REASON,
   };
 }
 
@@ -201,7 +212,7 @@ function gridFor(
   return Object.fromEntries(
     days.map((d) => {
       const item = saved.get(d.date);
-      return [d.date, item ? draftFromItem(item) : draftFor(d)];
+      return [d.date, item ? draftFromItem(item, d.off) : draftFor(d)];
     }),
   );
 }
@@ -327,19 +338,24 @@ export function CorrectionRequestForm({
     return (sid ? schedules.find((s) => s.id === sid) : null) ?? null;
   }, [selectedEmployee, schedules]);
 
+  const dayByDate = useMemo(
+    () => new Map((days ?? []).map((d) => [d.date, d])),
+    [days],
+  );
+
   // Client-side twin of resolveCorrectionSchedule (src/lib/attendance-corrections.ts).
   // The row-level pin is already folded into the draft by draftFor — it seeds
   // scheduleId from the attendance row's schedule_id — so INHERIT here means
-  // neither an item pin nor a row pin, and resolution falls to the employee's
-  // schedule then the org default. Presentational only: approval re-resolves
+  // neither an item pin nor a row pin, and resolution falls to what the schedule
+  // calendar says for that date (the employee's schedule unless overridden). Presentational only: approval re-resolves
   // this from the database and never trusts what the grid showed.
   const scheduleFor = useCallback(
-    (scheduleId: string): ScheduleLike =>
+    (date: string, scheduleId: string): ScheduleLike =>
       (scheduleId === INHERIT
-        ? employeeSchedule
+        ? (dayByDate.get(date)?.day_schedule ?? employeeSchedule)
         : (schedules.find((s) => s.id === scheduleId) ?? null)) ??
       DEFAULT_SCHEDULE,
-    [employeeSchedule, schedules],
+    [dayByDate, employeeSchedule, schedules],
   );
 
   // Hours only, in 12-hour time. `scheduleItems` is what a Select resolves its
@@ -349,10 +365,7 @@ export function CorrectionRequestForm({
   // it the entry would read the same as the schedule it falls back to. Its hours
   // are what scheduleFor measures an unpinned day against.
   const { scheduleItems, scheduleChoices } = useMemo(() => {
-    const inherit = {
-      value: INHERIT,
-      label: `Default (${scheduleHoursLabel(employeeSchedule ?? DEFAULT_SCHEDULE)})`,
-    };
+    const inherit = inheritOption(employeeSchedule ?? DEFAULT_SCHEDULE);
     const { all, choices } = scheduleOptions(schedules);
     return {
       scheduleItems: [inherit, ...all],
@@ -367,8 +380,8 @@ export function CorrectionRequestForm({
   // weekend — and submitting it would write a lunch-out onto a shift that has no
   // lunch. Then re-pairs ABSENT, since the schedule decides which slots pair up.
   const fitToSchedule = useCallback(
-    (d: DayDraft): DayDraft => {
-      const withBreak = hasBreak(scheduleFor(d.scheduleId));
+    (date: string, d: DayDraft): DayDraft => {
+      const withBreak = hasBreak(scheduleFor(date, d.scheduleId));
       return settleAbsentPairs(
         withBreak
           ? d
@@ -441,7 +454,7 @@ export function CorrectionRequestForm({
   const setRowSchedule = (date: string, scheduleId: string) =>
     setDrafts((prev) => ({
       ...prev,
-      [date]: fitToSchedule({ ...prev[date], scheduleId }),
+      [date]: fitToSchedule(date, { ...prev[date], scheduleId }),
     }));
 
   const setSlotChoice = (date: string, slot: SlotName, value: string) =>
@@ -451,7 +464,7 @@ export function CorrectionRequestForm({
         prev[date],
         slot,
         value,
-        hasBreak(scheduleFor(prev[date].scheduleId)),
+        hasBreak(scheduleFor(date, prev[date].scheduleId)),
       ),
     }));
 
@@ -465,7 +478,7 @@ export function CorrectionRequestForm({
         Object.entries(prev).map(([date, d]) => [
           date,
           d.include
-            ? fitToSchedule({ ...d, scheduleId: bulkSchedule })
+            ? fitToSchedule(date, { ...d, scheduleId: bulkSchedule })
             : d,
         ]),
       ),
@@ -501,9 +514,15 @@ export function CorrectionRequestForm({
     // declared holiday printed HOLIDAY.
     const dayReason = dayReasonFor(fields);
     if (dayReason) return NO_TIME_REASON_LABELS[dayReason as CorrectionReason];
-    const sched = scheduleFor(d.scheduleId);
-    const record = buildAttendanceRecord("preview", date, fields, sched);
-    if (record.is_absent) return "absent";
+    const sched = scheduleFor(date, d.scheduleId);
+    // As loadItemSchedules decides it: a pinned day is always a working day.
+    const day = dayByDate.get(date);
+    const restDay =
+      d.scheduleId === INHERIT && !day?.schedule_id ? day?.rest_day : false;
+    const record = buildAttendanceRecord("preview", date, fields, sched, {
+      restDay,
+    });
+    if (record.is_absent) return restDay ? "rest day" : "absent";
     const parts: string[] = [];
     if (record.late_minutes > 0) parts.push(`late ${record.late_minutes}m`);
     if (record.undertime_minutes > 0)
@@ -531,7 +550,7 @@ export function CorrectionRequestForm({
     const reduced: Record<string, TrailingDraft> = {};
     for (const [date, d] of Object.entries(drafts)) {
       reduced[date] = {
-        schedule: scheduleFor(d.scheduleId),
+        schedule: scheduleFor(date, d.scheduleId),
         disposition: "update",
         include: d.include,
         hasTime: [
@@ -570,7 +589,7 @@ export function CorrectionRequestForm({
     // Cleared again at the boundary rather than trusting the draft: the grid
     // hides the break inputs for a no-break schedule, but nothing about the
     // state guarantees they were emptied on the way in.
-    const d = fitToSchedule(drafts[date]);
+    const d = fitToSchedule(date, drafts[date]);
     const day = (days ?? []).find((x) => x.date === date)!;
     return {
       duty_date: date,
@@ -1025,7 +1044,12 @@ export function CorrectionRequestForm({
                         // break window; for a straight-through shift the single
                         // in/out lives in IN 1 / OUT 2, which is exactly what
                         // bucketPunchesForDuty and undertimeMinutesFor read.
-                        const rowHasBreak = hasBreak(scheduleFor(d.scheduleId));
+                        const rowHasBreak = hasBreak(
+                          scheduleFor(day.date, d.scheduleId),
+                        );
+                        // "Default" names this date's hours, which the
+                        // schedule calendar may have changed.
+                        const inherit = inheritOption(day.day_schedule);
                         const slots = [
                           ["in_am", "time_in_am", "reason_in_am"],
                           ["out_am", "time_out_am", "reason_out_am"],
@@ -1093,7 +1117,7 @@ export function CorrectionRequestForm({
                             <td className="py-3 pr-3">
                               <Select
                                 value={d.scheduleId}
-                                items={scheduleItems}
+                                items={[inherit, ...scheduleItems.slice(1)]}
                                 onValueChange={(v) =>
                                   setRowSchedule(day.date, v as string)
                                 }
@@ -1103,7 +1127,7 @@ export function CorrectionRequestForm({
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  {scheduleChoices.map((s) => (
+                                  {[inherit, ...scheduleChoices.slice(1)].map((s) => (
                                     <SelectItem key={s.value} value={s.value}>
                                       {s.label}
                                     </SelectItem>

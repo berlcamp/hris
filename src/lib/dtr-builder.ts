@@ -30,6 +30,7 @@ import {
 } from "@/lib/attendance-schedule";
 import { getHolidayMap } from "@/lib/holiday-helpers";
 import { loadScheduleContext } from "@/lib/schedule-context";
+import { reasonOnDay } from "@/lib/schedule-resolver";
 import {
   resolveSignatories,
   type DtrSignatory,
@@ -543,8 +544,9 @@ export async function buildDtrResults(
 
       if (log) {
         const isAbsent = (log.is_absent as boolean) ?? false;
-        const noTimeReasonLabel = log.no_time_reason
-          ? NO_TIME_REASON_LABELS[log.no_time_reason as NoTimeReason] ?? null
+        const dayReason = reasonOnDay(log.no_time_reason as NoTimeReason | null, off);
+        const noTimeReasonLabel = dayReason
+          ? NO_TIME_REASON_LABELS[dayReason] ?? null
           : offLabel;
         const tInAmRaw = log.time_in_am as string | null;
         const tInPmRaw = log.time_in_pm as string | null;
@@ -552,10 +554,18 @@ export async function buildDtrResults(
         // late/undertime are recomputed against daySched (not read from the
         // stored flags) so the numbers stay correct after a schedule change.
         const tOutAmRaw = log.time_out_am as string | null;
-        const reasonInAm = slotReasonShort(log.time_in_am_reason);
-        const reasonOutAm = slotReasonShort(log.time_out_am_reason);
-        const reasonInPm = slotReasonShort(log.time_in_pm_reason);
-        const reasonOutPm = slotReasonShort(log.time_out_pm_reason);
+        const reasonInAm = slotReasonShort(
+          reasonOnDay(log.time_in_am_reason as string | null, off),
+        );
+        const reasonOutAm = slotReasonShort(
+          reasonOnDay(log.time_out_am_reason as string | null, off),
+        );
+        const reasonInPm = slotReasonShort(
+          reasonOnDay(log.time_in_pm_reason as string | null, off),
+        );
+        const reasonOutPm = slotReasonShort(
+          reasonOnDay(log.time_out_pm_reason as string | null, off),
+        );
         // A holiday excuses the half of the day it covers, wholesale, and a
         // no_*_deductions day excuses that same session's late/undertime
         // without being a holiday at all — the employee still reports for it,

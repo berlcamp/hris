@@ -145,3 +145,17 @@ export function dutyDateForPunch(
     ? addDaysIso(punchDate, -1)
     : punchDate;
 }
+
+/**
+ * A stored reason as it reads on a day the calendar has set to OFF. SATURDAY and
+ * SUNDAY are only what the correction form fills a blank weekend with, not a
+ * statement about the employee, so OFF replaces them — also on rows saved before
+ * the calendar was changed. Every other reason stands.
+ */
+export function reasonOnDay<T extends string>(
+  reason: T | null | undefined,
+  off: boolean | undefined,
+): T | "off" | null {
+  if (off && (reason === "saturday" || reason === "sunday")) return "off";
+  return reason ?? null;
+}

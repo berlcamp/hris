@@ -22,6 +22,8 @@ import {
   type CorrectionWindow,
 } from "@/lib/correction-window";
 import { manilaToday } from "@/lib/format-date";
+import { loadScheduleContext } from "@/lib/schedule-context";
+import type { ScheduleLike } from "@/lib/attendance-schedule";
 import {
   applyCorrectionItems,
   hhmmOf,
@@ -202,6 +204,11 @@ export interface CorrectionDraftDay {
    *  the day rather than update it. */
   has_record: boolean;
   schedule_id: string | null;
+  /** What the schedule calendar says for this date when no schedule is pinned:
+   *  the hours "Default" stands for, and whether it is a rest day or OFF. */
+  day_schedule: ScheduleLike;
+  rest_day: boolean;
+  off: boolean;
   /** HH:MM, extracted from the stored TIMESTAMPTZ — see hhmmOf below. */
   time_in_am: string | null;
   time_out_am: string | null;
@@ -277,14 +284,25 @@ export async function getCorrectionDraftDays(
     correction_locked: boolean | null;
   }[];
   const byDate = new Map(rows.map((r) => [r.date, r]));
+  // The same resolver approval and the DTR read, so the grid shows the day as
+  // the schedule calendar has it.
+  const resolveDay = await loadScheduleContext(supabase, [employeeId], dateFrom, dateTo);
 
   // Walk the calendar, not the query result: a date with no attendance row is
   // exactly the case this grid now has to offer.
   return datesInRange(dateFrom, dateTo).map((date) => {
     const row = byDate.get(date);
     const day_of_week = dayOfWeekFor(date);
+    const day = resolveDay(employeeId, date);
+    const calendar = {
+      day_schedule: day.sched,
+      rest_day: day.restDay,
+      // A pinned schedule makes the day a working day, whatever the calendar says.
+      off: !row?.schedule_id && day.off === true,
+    };
     if (!row) {
       return {
+        ...calendar,
         id: null,
         date,
         day_of_week,
@@ -310,6 +328,7 @@ export async function getCorrectionDraftDays(
     }
     return {
       ...row,
+      ...calendar,
       day_of_week,
       has_record: true,
       time_in_am: hhmmOf(row.time_in_am),

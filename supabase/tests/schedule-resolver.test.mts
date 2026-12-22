@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   dutyDateForPunch,
+  reasonOnDay,
   resolveDaySchedule,
   rotationWeekFor,
   type RotationDef,
@@ -167,6 +168,14 @@ test("an OFF override is a rest day marked off; a plain rest day is not", () => 
   assert.equal(on(true).restDay, true);
   assert.equal(on(true).off, true);
   assert.equal(on(false).off, false);
+});
+
+test("OFF replaces a default SATURDAY/SUNDAY label and nothing else", () => {
+  assert.equal(reasonOnDay("saturday", true), "off");
+  assert.equal(reasonOnDay("sunday", true), "off");
+  assert.equal(reasonOnDay("saturday", false), "saturday");
+  assert.equal(reasonOnDay("leave", true), "leave");
+  assert.equal(reasonOnDay(null, true), null);
 });
 
 test("an override can make a weekend a workday", () => {
