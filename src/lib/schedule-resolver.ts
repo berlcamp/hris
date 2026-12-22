@@ -4,7 +4,8 @@
 // Most specific first:
 //   1. a schedule pinned on that day's attendance row by an approved correction
 //      (attendance_logs.schedule_id) — a working day by definition;
-//   2. a per-date override (hris.schedule_overrides) — a schedule, or a rest day;
+//   2. a per-date override (hris.schedule_overrides) — a schedule, a rest day,
+//      or OFF (a rest day the DTR prints as OFF, migration 121);
 //   3. the rotation in effect (hris.employee_rotation_assignments) — week of the
 //      cycle × ISO weekday → a schedule, or REST;
 //   4. the employee's base schedule (employees.schedule_id, else the org
@@ -41,11 +42,15 @@ export interface ScheduleOverride {
   date: string;
   schedule_id: string | null;
   is_rest_day: boolean;
+  /** A rest day the DTR prints as OFF. Only ever set with is_rest_day. */
+  is_off?: boolean;
 }
 
 export interface DaySchedule {
   sched: ScheduleLike;
   restDay: boolean;
+  /** Set to OFF in the schedule calendar; always a rest day too. */
+  off?: boolean;
   source: "pin" | "override" | "rotation" | "base";
 }
 
@@ -97,7 +102,9 @@ export function resolveDaySchedule(date: string, input: ResolveInput): DaySchedu
 
   const o = input.override;
   if (o && o.date === date) {
-    if (o.is_rest_day) return { sched: input.base, restDay: true, source: "override" };
+    if (o.is_rest_day) {
+      return { sched: input.base, restDay: true, off: o.is_off === true, source: "override" };
+    }
     const s = o.schedule_id ? input.schedules.get(o.schedule_id) : undefined;
     if (s) return { sched: s, restDay: false, source: "override" };
   }

@@ -145,6 +145,7 @@ export async function getAssignableEmployees(): Promise<AssignableEmployee[]> {
 export interface CalendarDay {
   date: string;
   restDay: boolean;
+  off: boolean;
   source: "pin" | "override" | "rotation" | "base";
   schedule_id: string | null;
   schedule_name: string | null;
@@ -203,6 +204,7 @@ export async function getScheduleCalendar(
     days.push({
       date,
       restDay: r.restDay,
+      off: r.off === true,
       source: r.source,
       schedule_id: named ? (named.id as string) : null,
       schedule_name: (named?.name as string | undefined) ?? null,
@@ -216,18 +218,21 @@ export async function getScheduleCalendar(
   return { days };
 }
 
-/** Sets one employee's schedule for one date: a schedule, or a rest day. */
+/** Sets one employee's schedule for one date: a schedule, a rest day, or OFF. */
 export async function setScheduleOverride(input: {
   employeeId: string;
   date: string;
   scheduleId: string | null;
   isRestDay: boolean;
+  /** OFF: a rest day the DTR prints as OFF. */
+  isOff: boolean;
   note?: string | null;
 }): Promise<{ resort: ResortSummary }> {
   const user = await requireUser();
   if (!canSetSchedules(user)) throw new Error("You do not have permission to set schedules.");
   if (!DATE_RE.test(input.date)) throw new Error("Invalid date");
-  if (!input.isRestDay && !input.scheduleId) throw new Error("Choose a schedule or mark the day as a rest day.");
+  const restDay = input.isRestDay || input.isOff;
+  if (!restDay && !input.scheduleId) throw new Error("Choose a schedule, or mark the day as a rest day or OFF.");
   const supabase = createAdminClient();
   await requireScope(supabase, user, [input.employeeId]);
 
@@ -238,8 +243,9 @@ export async function setScheduleOverride(input: {
       {
         employee_id: input.employeeId,
         date: input.date,
-        schedule_id: input.isRestDay ? null : input.scheduleId,
-        is_rest_day: input.isRestDay,
+        schedule_id: restDay ? null : input.scheduleId,
+        is_rest_day: restDay,
+        is_off: input.isOff,
         note: input.note?.trim() || null,
         created_by: user.id,
         updated_at: new Date().toISOString(),

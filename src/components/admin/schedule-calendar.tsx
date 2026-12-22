@@ -54,8 +54,10 @@ import type { ScheduleRow } from "@/lib/actions/schedule-actions";
 import { cn } from "@/lib/utils";
 
 // One employee's month: the schedule each day resolves to (a correction's pin,
-// a per-date override, else the base schedule Mon–Fri) and REST days. Clicking
+// a per-date override, else the base schedule Mon–Fri), REST days and OFF days. Clicking
 // a day sets or clears a one-off override for that date.
+
+type DayMode = "schedule" | "rest" | "off";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
@@ -122,7 +124,7 @@ export function ScheduleCalendar({
   const [days, setDays] = useState<CalendarDay[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<CalendarDay | null>(null);
-  const [mode, setMode] = useState<"schedule" | "rest">("schedule");
+  const [mode, setMode] = useState<DayMode>("schedule");
   const [scheduleId, setScheduleId] = useState<string>("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -158,7 +160,7 @@ export function ScheduleCalendar({
       return;
     }
     setEditing(d);
-    setMode(d.restDay ? "rest" : "schedule");
+    setMode(d.off ? "off" : d.restDay ? "rest" : "schedule");
     setScheduleId(d.restDay ? "" : (d.schedule_id ?? ""));
     setNote(d.override_note ?? "");
   };
@@ -170,8 +172,9 @@ export function ScheduleCalendar({
       const res = await setScheduleOverride({
         employeeId,
         date: editing.date,
-        scheduleId: mode === "rest" ? null : scheduleId,
-        isRestDay: mode === "rest",
+        scheduleId: mode === "schedule" ? scheduleId : null,
+        isRestDay: mode !== "schedule",
+        isOff: mode === "off",
         note,
       });
       toast.success(`Schedule set for ${longDate(editing.date)}`, {
@@ -276,6 +279,10 @@ export function ScheduleCalendar({
           <span className="rounded border border-dashed px-1 text-[10px] font-medium">REST</span>
           no hours owed
         </span>
+        <span className="flex items-center gap-1">
+          <span className="rounded border border-dashed px-1 text-[10px] font-medium">OFF</span>
+          no hours owed, prints OFF on the DTR
+        </span>
       </div>
 
       <div className="overflow-x-auto">
@@ -297,7 +304,7 @@ export function ScheduleCalendar({
                 key={d.date}
                 type="button"
                 onClick={() => openDay(d)}
-                aria-label={`${longDate(d.date)}: ${d.restDay ? "rest day" : `${d.schedule_name ?? "schedule"} ${d.time_in} to ${d.time_out}`}. ${meta.label}.`}
+                aria-label={`${longDate(d.date)}: ${d.off ? "off" : d.restDay ? "rest day" : `${d.schedule_name ?? "schedule"} ${d.time_in} to ${d.time_out}`}. ${meta.label}.`}
                 className={cn(
                   "flex min-h-20 flex-col items-start gap-1 rounded-lg border p-2 text-left transition-colors",
                   "hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -314,7 +321,7 @@ export function ScheduleCalendar({
                 </span>
                 {d.restDay ? (
                   <span className="rounded border border-dashed px-1 text-[10px] font-medium text-muted-foreground">
-                    REST
+                    {d.off ? "OFF" : "REST"}
                   </span>
                 ) : (
                   <>
@@ -349,7 +356,7 @@ export function ScheduleCalendar({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <RadioGroup value={mode} onValueChange={(v) => setMode(v as "schedule" | "rest")}>
+            <RadioGroup value={mode} onValueChange={(v) => setMode(v as DayMode)}>
               <label className="flex items-center gap-2 text-sm">
                 <RadioGroupItem value="schedule" />
                 Works this schedule
@@ -357,6 +364,10 @@ export function ScheduleCalendar({
               <label className="flex items-center gap-2 text-sm">
                 <RadioGroupItem value="rest" />
                 Rest day — no hours owed
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <RadioGroupItem value="off" />
+                OFF — no hours owed, prints OFF on the DTR
               </label>
             </RadioGroup>
             {mode === "schedule" && (

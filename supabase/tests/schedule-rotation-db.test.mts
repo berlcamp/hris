@@ -148,6 +148,24 @@ test("the resolver follows the rotation, its rest days and the override", async 
   assert.equal(resolve(EMP, "2026-10-20").source, "override");
 });
 
+test("an OFF override resolves as an off rest day in TypeScript and a rest day in SQL", async () => {
+  // Wednesday 2026-10-21, a week-1 workday.
+  const row = { employee_id: EMP, date: "2026-10-21", schedule_id: null, is_off: true };
+  const bad = await admin.from("schedule_overrides").insert({ ...row, schedule_id: DAY_SCHED, is_rest_day: false });
+  assert.match(bad.error?.message ?? "", /schedule_overrides_off_chk/, "OFF is always a rest day");
+  await one(admin.from("schedule_overrides").insert({ ...row, is_rest_day: true }));
+  try {
+    const resolve = await loadScheduleContext(admin, [EMP], "2026-10-20", "2026-10-21");
+    assert.equal(resolve(EMP, "2026-10-21").restDay, true);
+    assert.equal(resolve(EMP, "2026-10-21").off, true);
+    assert.equal(resolve(EMP, "2026-10-20").off, false, "a plain rest day is not OFF");
+    const { data } = await admin.rpc("resolve_day_schedule", { p_employee_id: EMP, p_date: "2026-10-21" });
+    assert.equal((Array.isArray(data) ? data[0] : data).is_rest_day, true);
+  } finally {
+    await admin.from("schedule_overrides").delete().eq("employee_id", EMP).eq("date", "2026-10-21");
+  }
+});
+
 test("the VL deduction charges a rostered Saturday and skips a rotation rest day", async () => {
   // Rostered Saturday 2026-10-10: 30 minutes late, complete day.
   // Week-2 Thursday 2026-10-15 is REST: a late, incomplete day costs nothing.

@@ -102,7 +102,9 @@ export async function loadScheduleContext(
       selectAll<ScheduleOverride & { employee_id: string }>((a, b) =>
         hris()
           .from("schedule_overrides")
-          .select("employee_id, date, schedule_id, is_rest_day")
+          // "*", not a column list: every DTR loads through here, and naming
+          // is_off would fail them all on a database without migration 121.
+          .select("*")
           .in("employee_id", chunk)
           .gte("date", addDaysIso(from, -1))
           .lte("date", addDaysIso(to, 1))

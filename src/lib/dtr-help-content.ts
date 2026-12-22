@@ -131,6 +131,10 @@ export const DTR_FAQ: DtrFaq[] = [
     a: "Your schedule for that date was set as a rest day in Work Schedules. No hours are owed; any punches still print.",
   },
   {
+    q: "Why does my DTR say OFF?",
+    a: "The date was set to OFF in Work Schedules, or an approved correction cleared it as OFF. No hours are owed; any punches still print.",
+  },
+  {
     q: "I worked on a Saturday. Is it counted?",
     a: "If your schedule rosters Saturday, it is a workday like any other. If not, it is a rest day: your punches print and nothing is charged.",
   },

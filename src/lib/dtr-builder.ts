@@ -489,7 +489,10 @@ export async function buildDtrResults(
       const pin = log?.schedule_id
         ? overrideSchedMap.get(log.schedule_id as string) ?? null
         : null;
-      const { sched: daySched, restDay } = resolveDay(emp.id, day.date, pin);
+      const { sched: daySched, restDay, off } = resolveDay(emp.id, day.date, pin);
+      // OFF set in the schedule calendar is a statement about this employee's
+      // day, so it prints like a recorded OFF — ahead of HOLIDAY or SATURDAY.
+      const offLabel = off ? NO_TIME_REASON_LABELS.off : null;
       const leaveCode = leaveMap.get(day.date) ?? null;
       const holiday = holidayMap.get(day.date) ?? null;
       const holidayType: HolidayType | null = holiday?.type ?? null;
@@ -531,7 +534,7 @@ export async function buildDtrResults(
           leave_type: null,
           holiday: "full",
           holiday_name: holidayName,
-          no_time_reason_label: null,
+          no_time_reason_label: offLabel,
           ...EMPTY_SLOT_REASONS,
           rest_day: restDay,
         });
@@ -542,7 +545,7 @@ export async function buildDtrResults(
         const isAbsent = (log.is_absent as boolean) ?? false;
         const noTimeReasonLabel = log.no_time_reason
           ? NO_TIME_REASON_LABELS[log.no_time_reason as NoTimeReason] ?? null
-          : null;
+          : offLabel;
         const tInAmRaw = log.time_in_am as string | null;
         const tInPmRaw = log.time_in_pm as string | null;
         const tOutPmRaw = log.time_out_pm as string | null;
@@ -683,7 +686,7 @@ export async function buildDtrResults(
           leave_type: leaveCode,
           holiday: holidayType,
           holiday_name: holidayName,
-          no_time_reason_label: null,
+          no_time_reason_label: offLabel,
           ...EMPTY_SLOT_REASONS,
           rest_day: restDay,
         });
@@ -706,7 +709,9 @@ export async function buildDtrResults(
           is_undertime: unrecordedUndertime > 0,
           undertime_minutes: unrecordedUndertime,
           is_absent: absent,
-          remarks: restDay
+          remarks: off
+            ? "Off"
+            : restDay
             ? day.isWeekend
               ? "Weekend"
               : "Rest day"
@@ -716,7 +721,7 @@ export async function buildDtrResults(
           leave_type: null,
           holiday: holidayType,
           holiday_name: holidayName,
-          no_time_reason_label: null,
+          no_time_reason_label: offLabel,
           ...EMPTY_SLOT_REASONS,
           rest_day: restDay,
         });

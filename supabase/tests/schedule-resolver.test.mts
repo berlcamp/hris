@@ -158,6 +158,17 @@ test("a per-date rest-day override makes a workday a rest day", () => {
   assert.equal(r.source, "override");
 });
 
+test("an OFF override is a rest day marked off; a plain rest day is not", () => {
+  const on = (is_off: boolean) =>
+    resolveDaySchedule(
+      "2026-10-07",
+      input({ override: { date: "2026-10-07", schedule_id: null, is_rest_day: true, is_off } }),
+    );
+  assert.equal(on(true).restDay, true);
+  assert.equal(on(true).off, true);
+  assert.equal(on(false).off, false);
+});
+
 test("an override can make a weekend a workday", () => {
   const r = resolveDaySchedule(
     "2026-10-10",
