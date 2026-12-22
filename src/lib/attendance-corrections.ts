@@ -22,6 +22,9 @@ export interface CorrectionItemInput {
   /** Whether the employee's schedule makes this a rest day (rotation or
    *  override). Omitted: Saturday/Sunday. */
   restDay?: boolean;
+  /** Sessions a declared holiday covers, so nothing is charged on them. */
+  excuseAm?: boolean;
+  excusePm?: boolean;
   /** The pinned schedule's id, or null to inherit. Written to attendance_logs. */
   scheduleId: string | null;
   time_in_am: string | null;
@@ -62,6 +65,9 @@ export interface ResolvedItemSchedule {
   /** Set by loadItemSchedules from the day's rotation / override; a pinned
    *  schedule is always a working day. */
   restDay?: boolean;
+  /** Sessions a declared holiday covers, set by loadItemSchedules. */
+  excuseAm?: boolean;
+  excusePm?: boolean;
   // The item's own proposed_schedule_id was set but no longer resolves to a
   // schedule row (e.g. deleted between submit and approval). Should be
   // unreachable in practice — attendance_correction_items_proposed_schedule_id_fkey
@@ -319,7 +325,11 @@ export function buildCorrectionRecord(
       item.duty_date,
       { ...fields, remarks: item.remarks ?? null },
       item.schedule,
-      { restDay: item.restDay },
+      {
+        restDay: item.restDay,
+        excuseAm: item.excuseAm,
+        excusePm: item.excusePm,
+      },
     ),
     // Excluded from both import paths even with "overwrite existing" ON.
     correction_locked: true,

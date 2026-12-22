@@ -38,6 +38,7 @@ registerHooks({
 });
 const { applyCorrectionItems } = await import("../../src/lib/attendance-correction-apply.ts");
 const { monthsOfDates } = await import("../../src/lib/attendance-deduction-recompute.ts");
+const { liveCharges } = await import("../../src/lib/attendance-live-charges.ts");
 
 const PROJECT_DIR = fileURLToPath(new URL("../..", import.meta.url));
 const status = JSON.parse(
@@ -137,4 +138,36 @@ test("an applied correction returns the VL charged for every month it touches", 
   const { data: lc } = await admin.from("leave_credits").select("total_credits")
     .eq("employee_id", EMP).eq("leave_type_id", VL).eq("year", YEAR).single();
   assert.equal(Number(lc!.total_credits), 0, "the displayed balance follows the ledger");
+});
+
+// The correction form's "Currently" column read the minutes stored when the
+// punches were imported, so a no-break shift set in the calendar afterwards
+// still showed UT 240m while the DTR charged nothing.
+test("a saved day is charged against the calendar's schedule, not the stored minutes", async () => {
+  const date = "2013-06-19"; // a Wednesday
+  const { data: sched, error } = await admin.from("schedules").insert({
+    name: "Live charge test 7-3", time_in: "07:00", time_out: "15:00",
+    break_start: null, break_end: null,
+  }).select("id").single();
+  assert.equal(error, null, error?.message);
+  const row = {
+    employee_id: EMP, date, schedule_id: null,
+    time_in_am: `${date}T06:57:00+00:00`, time_out_am: null,
+    time_in_pm: null, time_out_pm: `${date}T15:03:00+00:00`,
+    is_absent: false,
+  };
+  try {
+    const [before] = await liveCharges(admin as never, [row]);
+    assert.ok(before.undertime_minutes > 0, "against the regular shift with a lunch break");
+    const { error: ovErr } = await admin.from("schedule_overrides").insert({
+      employee_id: EMP, date, schedule_id: sched!.id, is_rest_day: false,
+    });
+    assert.equal(ovErr, null, ovErr?.message);
+    const [after] = await liveCharges(admin as never, [row]);
+    assert.equal(after.late_minutes, 0);
+    assert.equal(after.undertime_minutes, 0);
+  } finally {
+    await admin.from("schedule_overrides").delete().eq("employee_id", EMP).eq("date", date);
+    await admin.from("schedules").delete().eq("id", sched!.id);
+  }
 });

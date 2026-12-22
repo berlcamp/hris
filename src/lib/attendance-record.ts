@@ -81,6 +81,15 @@ function addDaysIso(dateStr: string, delta: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+export interface DayScoringOpts {
+  /** Whether the employee's schedule makes this a rest day (resolveDaySchedule).
+   *  Omitted: Saturday/Sunday. */
+  restDay?: boolean;
+  /** A holiday that covers the session (holidayExcusedSessions). */
+  excuseAm?: boolean;
+  excusePm?: boolean;
+}
+
 export function computeAttendanceFlags(
   entry: {
     time_in_am: string | null;
@@ -102,9 +111,7 @@ export function computeAttendanceFlags(
   },
   dutyDate: string,
   sched: ScheduleLike,
-  /** Whether the employee's schedule makes this a rest day (resolveDaySchedule).
-   *  Omitted: Saturday/Sunday. */
-  opts: { restDay?: boolean } = {},
+  opts: DayScoringOpts = {},
 ) {
   const hasAnyLog =
     entry.time_in_am || entry.time_out_am || entry.time_in_pm || entry.time_out_pm;
@@ -120,8 +127,8 @@ export function computeAttendanceFlags(
         in_pm: entry.reason_in_pm,
         out_pm: entry.reason_out_pm,
       }),
-      excuseAm: dayExcused,
-      excusePm: dayExcused,
+      excuseAm: dayExcused || !!opts.excuseAm,
+      excusePm: dayExcused || !!opts.excusePm,
       restDay: opts.restDay,
     },
   );
@@ -141,7 +148,7 @@ export function buildAttendanceRecord(
   date: string,
   fields: AttendanceTimeFields,
   sched: ScheduleLike,
-  opts: { restDay?: boolean } = {},
+  opts: DayScoringOpts = {},
 ) {
   // A night-shift HH:MM rolls to the next calendar day only when it falls in
   // the early-morning portion of the shift (per the off-shift midpoint). This

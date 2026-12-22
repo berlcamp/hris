@@ -22,6 +22,9 @@ import {
   type CorrectionWindow,
 } from "@/lib/correction-window";
 import { manilaToday } from "@/lib/format-date";
+import { liveCharges, type SavedDay } from "@/lib/attendance-live-charges";
+import { getHolidayMap } from "@/lib/holiday-helpers";
+import { holidayExcusedSessions } from "@/lib/validations/holiday-schema";
 import { loadScheduleContext } from "@/lib/schedule-context";
 import type { ScheduleLike } from "@/lib/attendance-schedule";
 import {
@@ -209,6 +212,9 @@ export interface CorrectionDraftDay {
   day_schedule: ScheduleLike;
   rest_day: boolean;
   off: boolean;
+  /** Sessions a declared holiday covers. */
+  excuse_am: boolean;
+  excuse_pm: boolean;
   /** HH:MM, extracted from the stored TIMESTAMPTZ — see hhmmOf below. */
   time_in_am: string | null;
   time_out_am: string | null;
@@ -253,9 +259,9 @@ export async function getCorrectionDraftDays(
     .schema("hris")
     .from("attendance_logs")
     .select(
-      "id, date, schedule_id, time_in_am, time_out_am, time_in_pm, time_out_pm, " +
+      "id, employee_id, date, schedule_id, time_in_am, time_out_am, time_in_pm, time_out_pm, no_time_reason, " +
         "time_in_am_reason, time_out_am_reason, time_in_pm_reason, time_out_pm_reason, " +
-        "late_minutes, undertime_minutes, is_absent, source, correction_locked",
+        "is_absent, source, correction_locked",
     )
     .eq("employee_id", employeeId)
     .gte("date", dateFrom)
@@ -277,13 +283,16 @@ export async function getCorrectionDraftDays(
     time_out_am_reason: string | null;
     time_in_pm_reason: string | null;
     time_out_pm_reason: string | null;
-    late_minutes: number | null;
-    undertime_minutes: number | null;
+    employee_id: string;
+    no_time_reason: string | null;
     is_absent: boolean | null;
     source: string | null;
     correction_locked: boolean | null;
   }[];
-  const byDate = new Map(rows.map((r) => [r.date, r]));
+  // Scored now, not read from the row: see liveCharges.
+  const charges = await liveCharges(supabase, rows);
+  const byDate = new Map(rows.map((r, i) => [r.date, { ...r, ...charges[i] }]));
+  const holidays = await getHolidayMap(supabase, dateFrom, dateTo);
   // The same resolver approval and the DTR read, so the grid shows the day as
   // the schedule calendar has it.
   const resolveDay = await loadScheduleContext(supabase, [employeeId], dateFrom, dateTo);
@@ -294,7 +303,10 @@ export async function getCorrectionDraftDays(
     const row = byDate.get(date);
     const day_of_week = dayOfWeekFor(date);
     const day = resolveDay(employeeId, date);
+    const excused = holidayExcusedSessions(holidays.get(date)?.type ?? null);
     const calendar = {
+      excuse_am: excused.am,
+      excuse_pm: excused.pm,
       day_schedule: day.sched,
       rest_day: day.restDay,
       // A pinned schedule makes the day a working day, whatever the calendar says.
@@ -335,9 +347,6 @@ export async function getCorrectionDraftDays(
       time_out_am: hhmmOf(row.time_out_am),
       time_in_pm: hhmmOf(row.time_in_pm),
       time_out_pm: hhmmOf(row.time_out_pm),
-      late_minutes: row.late_minutes ?? 0,
-      undertime_minutes: row.undertime_minutes ?? 0,
-      is_absent: !!row.is_absent,
       correction_locked: !!row.correction_locked,
     };
   });
@@ -1332,10 +1341,16 @@ export async function getCorrectionReviewSummary(id: string) {
       : await supabase
           .schema("hris")
           .from("attendance_logs")
-          .select("id, date, late_minutes, undertime_minutes")
+          .select(
+            "id, employee_id, date, schedule_id, time_in_am, time_out_am, time_in_pm, time_out_pm, " +
+              "time_in_am_reason, time_out_am_reason, time_in_pm_reason, time_out_pm_reason, " +
+              "no_time_reason, is_absent",
+          )
           .in("id", logIds);
   if (logsErr) throw logsErr;
-  const byId = new Map((logs ?? []).map((l) => [l.id, l]));
+  const saved = (logs ?? []) as unknown as (SavedDay & { id: string })[];
+  const charges = await liveCharges(supabase, saved);
+  const byId = new Map(saved.map((l, i) => [l.id, charges[i]]));
 
   // Same resolver, same batched data as approveCorrectionRequest — see
   // loadItemSchedules. Previously this function passed a hard-coded `null`
@@ -1360,6 +1375,8 @@ export async function getCorrectionReviewSummary(id: string) {
       disposition: item.disposition,
       schedule: resolved[i].schedule,
       restDay: resolved[i].restDay,
+      excuseAm: resolved[i].excuseAm,
+      excusePm: resolved[i].excusePm,
       scheduleId: item.proposed_schedule_id,
       time_in_am: hhmmOf(item.proposed_time_in_am),
       time_out_am: hhmmOf(item.proposed_time_out_am),

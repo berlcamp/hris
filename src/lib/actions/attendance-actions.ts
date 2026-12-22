@@ -47,6 +47,7 @@ import {
   type ResortSeed,
 } from "@/lib/punch-pool";
 import { getHolidayMap } from "@/lib/holiday-helpers";
+import { liveCharges, type SavedDay } from "@/lib/attendance-live-charges";
 import { holidayExcusedSessions } from "@/lib/validations/holiday-schema";
 
 // --- Types ---
@@ -173,9 +174,12 @@ export async function getAttendanceLogs(filters?: {
 
   const { data, error } = await query;
   if (error) throw error;
+  // Scored now, so the Status column agrees with the DTR: see liveCharges.
+  const charges = await liveCharges(supabase, (data ?? []) as SavedDay[]);
   // Normalize TIMESTAMPTZ columns to HH:MM strings for display
-  return (data ?? []).map((row) => ({
+  return (data ?? []).map((row, i) => ({
     ...row,
+    ...charges[i],
     time_in_am: extractTime(row.time_in_am as string | null),
     time_out_am: extractTime(row.time_out_am as string | null),
     time_in_pm: extractTime(row.time_in_pm as string | null),

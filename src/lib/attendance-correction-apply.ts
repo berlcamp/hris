@@ -11,6 +11,8 @@ import "server-only";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { recomputeVlDeductionForDates } from "@/lib/attendance-deduction-recompute";
 import { loadScheduleContext } from "@/lib/schedule-context";
+import { getHolidayMap } from "@/lib/holiday-helpers";
+import { holidayExcusedSessions } from "@/lib/validations/holiday-schema";
 import {
   buildCorrectionRecord,
   isBlankCreateItem,
@@ -53,6 +55,10 @@ export async function loadItemSchedules(
   const resolveDay =
     dates.length > 0
       ? await loadScheduleContext(supabase, [employeeId], dates[0], dates[dates.length - 1])
+      : null;
+  const holidays =
+    dates.length > 0
+      ? await getHolidayMap(supabase, dates[0], dates[dates.length - 1])
       : null;
 
   // CREATE items have no row, so no row-level pin to look up — resolution for
@@ -107,7 +113,13 @@ export async function loadItemSchedules(
       ? (rowScheduleIdByLogId.get(item.attendance_log_id) ?? null)
       : null;
     const pinned = !!item.proposed_schedule_id || !!rowScheduleId;
-    return { ...resolved, restDay: pinned ? false : day?.restDay };
+    const excused = holidayExcusedSessions(holidays?.get(item.duty_date)?.type ?? null);
+    return {
+      ...resolved,
+      restDay: pinned ? false : day?.restDay,
+      excuseAm: excused.am,
+      excusePm: excused.pm,
+    };
   });
 }
 
@@ -190,6 +202,8 @@ export async function applyCorrectionItems(
       disposition: item.disposition,
       schedule: sched.schedule,
       restDay: sched.restDay,
+      excuseAm: sched.excuseAm,
+      excusePm: sched.excusePm,
       scheduleId: item.proposed_schedule_id,
       time_in_am: hhmmOf(item.proposed_time_in_am),
       time_out_am: hhmmOf(item.proposed_time_out_am),

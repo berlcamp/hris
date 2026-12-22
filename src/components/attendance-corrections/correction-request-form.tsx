@@ -521,6 +521,8 @@ export function CorrectionRequestForm({
       d.scheduleId === INHERIT && !day?.schedule_id ? day?.rest_day : false;
     const record = buildAttendanceRecord("preview", date, fields, sched, {
       restDay,
+      excuseAm: day?.excuse_am,
+      excusePm: day?.excuse_pm,
     });
     if (record.is_absent) return restDay ? "rest day" : "absent";
     const parts: string[] = [];
