@@ -228,6 +228,8 @@ export interface CorrectionFormDraft {
   proofs: SavedProof[];
   /** The draft's range, loaded on the server; null if it could not be. */
   days: CorrectionDraftDay[] | null;
+  /** Whether the caller saved this draft. Only its author may delete it. */
+  isAuthor: boolean;
 }
 
 const nullIfBlank = (v: string) => (v.trim() === "" ? null : v.trim());
@@ -1282,7 +1284,7 @@ export function CorrectionRequestForm({
               Manager; nothing reaches the DTR until they approve it.
             </p>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {draft && (
+              {draft?.isAuthor && (
                 <AlertDialog>
                   <AlertDialogTrigger
                     render={

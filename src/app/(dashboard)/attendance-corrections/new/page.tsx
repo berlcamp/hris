@@ -77,6 +77,7 @@ export default async function NewCorrectionRequestPage({
         href: `/attendance-corrections/${request.id}/proof/${i}`,
       })),
       days,
+      isAuthor: saved.isAuthor,
     };
     // A new save changes updated_at, which remounts the form from what was
     // stored — see handleSave.

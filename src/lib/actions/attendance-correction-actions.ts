@@ -458,6 +458,8 @@ interface DraftRow {
   id: string;
   employee_id: string;
   proof_files: CorrectionProofFile[];
+  /** Whether the caller saved this draft. Only its author may delete it. */
+  is_author: boolean;
 }
 
 type DraftActor = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
@@ -501,6 +503,7 @@ async function loadDraft(
     id: data.id,
     employee_id: data.employee_id,
     proof_files: (data.proof_files ?? []) as CorrectionProofFile[],
+    is_author: data.requested_by === user.id,
   };
 }
 
@@ -936,6 +939,8 @@ export async function getCorrectionDraft(id: string): Promise<
       };
       items: CorrectionItemRow[];
       proofs: (CorrectionProofFile & { url: string | null })[];
+      /** Whether the caller saved this draft, and so may delete it. */
+      isAuthor: boolean;
     }
   | null
 > {
@@ -987,10 +992,14 @@ export async function getCorrectionDraft(id: string): Promise<
       ...f,
       url: signed?.[i]?.signedUrl || null,
     })),
+    isAuthor: draft.is_author,
   };
 }
 
-/** Throws a draft away, with its documents. Filer or own-department admin. */
+/**
+ * Throws a draft away, with its documents. Author only: the department's other
+ * admins may edit and submit a draft, but not delete it.
+ */
 export async function deleteCorrectionDraft(
   id: string,
 ): Promise<{ ok: true } | CorrectionActionError> {
@@ -1001,6 +1010,9 @@ export async function deleteCorrectionDraft(
   const supabase = createAdminClient();
   const draft = await loadDraft(supabase, user, id);
   if ("error" in draft) return draft;
+  if (!draft.is_author) {
+    return { error: "Only the admin who saved this draft can delete it." };
+  }
 
   const { error } = await supabase
     .schema("hris")
