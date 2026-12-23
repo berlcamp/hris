@@ -230,6 +230,58 @@ function gridFor(
   );
 }
 
+/** 1,234 minutes as "1,234m (20h 34m)"; under an hour as just "45m". */
+function minutesLabel(m: number): string {
+  const total = `${m.toLocaleString("en-US")}m`;
+  if (m < 60) return total;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  return `${total} (${h}h${rest ? ` ${rest}m` : ""})`;
+}
+
+interface RangeTally {
+  late: number;
+  ut: number;
+  absent: number;
+}
+
+/** Late, UT and absences over every loaded date: now, and after this request. */
+function RangeTotals({ totals }: { totals: { now: RangeTally; after: RangeTally } }) {
+  const rows: [string, RangeTally][] = [
+    ["Currently", totals.now],
+    ["After corrections", totals.after],
+  ];
+  return (
+    <div className="rounded-md border text-sm">
+      <table className="w-full">
+        <thead>
+          <tr className="border-b text-left text-xs text-muted-foreground">
+            <th className="px-3 py-2 font-medium">All dates</th>
+            <th className="px-3 py-2 font-medium">Late</th>
+            <th className="px-3 py-2 font-medium">Undertime</th>
+            <th className="px-3 py-2 font-medium">Absent</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, t], i) => (
+            <tr
+              key={label}
+              className={cn(i === rows.length - 1 && "font-medium")}
+            >
+              <td className="px-3 py-2">{label}</td>
+              <td className="px-3 py-2 tabular-nums">{minutesLabel(t.late)}</td>
+              <td className="px-3 py-2 tabular-nums">{minutesLabel(t.ut)}</td>
+              <td className="px-3 py-2 tabular-nums">
+                {t.absent} {t.absent === 1 ? "day" : "days"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** A saved draft, as the form picks it up again. */
 export interface CorrectionFormDraft {
   id: string;
@@ -496,7 +548,15 @@ export function CorrectionRequestForm({
   // drift-prone re-derivation of the late/undertime rules. Night shifts included:
   // buildAttendanceRecord dates the early-morning punches to the next calendar
   // day before measuring them.
-  const previewFor = (date: string, d: DayDraft) => {
+  // The day as it will score once applied: a reason's label, absent / rest day,
+  // or its late and undertime minutes.
+  const scoreFor = (
+    date: string,
+    d: DayDraft,
+  ):
+    | { kind: "label"; label: string }
+    | { kind: "absent"; restDay: boolean }
+    | { kind: "minutes"; late: number; ut: number; outDate: string | null } => {
     const fields = {
       time_in_am: nullIfBlank(d.time_in_am),
       time_out_am: nullIfBlank(d.time_out_am),
@@ -517,7 +577,12 @@ export function CorrectionRequestForm({
     // day-level reason at all, which is how a day corrected to LEAVE on a
     // declared holiday printed HOLIDAY.
     const dayReason = dayReasonFor(fields);
-    if (dayReason) return NO_TIME_REASON_LABELS[dayReason as CorrectionReason];
+    if (dayReason) {
+      return {
+        kind: "label",
+        label: NO_TIME_REASON_LABELS[dayReason as CorrectionReason],
+      };
+    }
     const sched = scheduleFor(date, d.scheduleId);
     // As loadItemSchedules decides it: a pinned day is always a working day.
     const day = dayByDate.get(date);
@@ -528,21 +593,61 @@ export function CorrectionRequestForm({
       excuseAm: day?.excuse_am,
       excusePm: day?.excuse_pm,
     });
-    if (record.is_absent) return restDay ? "rest day" : "absent";
+    if (record.is_absent) return { kind: "absent", restDay: !!restDay };
+    const out = record.time_out_pm;
+    return {
+      kind: "minutes",
+      late: record.late_minutes,
+      ut: record.undertime_minutes,
+      outDate: out && out.slice(0, 10) !== date ? out.slice(0, 10) : null,
+    };
+  };
+
+  const previewFor = (date: string, d: DayDraft) => {
+    const score = scoreFor(date, d);
+    if (score.kind === "label") return score.label;
+    if (score.kind === "absent") return score.restDay ? "rest day" : "absent";
     // Same wording as the "now" line above it, zeros included, so the two
     // read side by side and every edit visibly moves a number.
-    const parts = [
-      `late ${record.late_minutes}m`,
-      `UT ${record.undertime_minutes}m`,
-    ];
+    const parts = [`late ${score.late}m`, `UT ${score.ut}m`];
     // A punch that rolled onto the next calendar day is the one thing about a
     // night shift that is invisible in the HH:MM the user typed.
-    const out = record.time_out_pm;
-    if (out && out.slice(0, 10) !== date) {
-      parts.push(`out ${formatManilaShortDate(out.slice(0, 10))}`);
-    }
+    if (score.outDate) parts.push(`out ${formatManilaShortDate(score.outDate)}`);
     return parts.join(" · ");
   };
+
+  // The whole range's late, undertime and absences: as the records stand now,
+  // and after this request — included days as corrected, the rest unchanged.
+  const rangeTotals = (() => {
+    const now = { late: 0, ut: 0, absent: 0 };
+    const after = { late: 0, ut: 0, absent: 0 };
+    for (const day of days ?? []) {
+      const current = day.has_record
+        ? day.is_absent
+          ? { late: 0, ut: 0, absent: 1 }
+          : { late: day.late_minutes, ut: day.undertime_minutes, absent: 0 }
+        : { late: 0, ut: 0, absent: 0 };
+      now.late += current.late;
+      now.ut += current.ut;
+      now.absent += current.absent;
+
+      const d = drafts[day.date];
+      let next = current;
+      if (d?.include) {
+        const score = scoreFor(day.date, d);
+        next =
+          score.kind === "minutes"
+            ? { late: score.late, ut: score.ut, absent: 0 }
+            : score.kind === "absent" && !score.restDay
+              ? { late: 0, ut: 0, absent: 1 }
+              : { late: 0, ut: 0, absent: 0 };
+      }
+      after.late += next.late;
+      after.ut += next.ut;
+      after.absent += next.absent;
+    }
+    return { now, after };
+  })();
 
   // The four slots as they stand in the grid, in the "now" line's layout: a
   // time, a reason's label, or a dash. Read straight from the draft, so it
@@ -1241,6 +1346,7 @@ export function CorrectionRequestForm({
                     </tbody>
                   </table>
                 </div>
+                <RangeTotals totals={rangeTotals} />
                 <p className="text-xs text-muted-foreground">
                   Each slot takes either a time or a reason: pick a reason and
                   the time box goes away, pick <strong>Set time</strong> to bring
