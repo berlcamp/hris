@@ -412,6 +412,32 @@ export interface DayMinutes {
 //
 // hris.day_late_undertime (migration 100) mirrors this clause for clause for
 // the stored columns and the VL auto-deduction. Change both together.
+function foldNoBreakSlots(slots: DaySlotTimes, r: SlotReasonFlags): DaySlotTimes {
+  const stray: { time: string; nextDay: boolean }[] = [];
+  if (slots.time_out_am) stray.push({ time: slots.time_out_am, nextDay: false });
+  if (slots.time_in_pm) {
+    stray.push({ time: slots.time_in_pm, nextDay: slots.time_in_pm_next_day ?? false });
+  }
+  if (stray.length === 0) return slots;
+  const next: DaySlotTimes = { ...slots };
+  if (!next.time_in_am && !r.in_am) {
+    const arrival = stray.shift()!;
+    next.time_in_am = arrival.time;
+    next.time_in_am_next_day = arrival.nextDay;
+  }
+  if (!next.time_out_pm && !r.out_pm && stray.length > 0) {
+    const departure = stray.pop()!;
+    next.time_out_pm = departure.time;
+    next.time_out_pm_next_day = departure.nextDay;
+  }
+  // Whatever was not used is a stray punch on a shift with no break: it has
+  // no lunch return to measure.
+  next.time_out_am = null;
+  next.time_in_pm = null;
+  next.time_in_pm_next_day = false;
+  return next;
+}
+
 export function dayLateUndertime(
   dutyDate: string,
   sched: ScheduleLike,
@@ -449,6 +475,13 @@ export function dayLateUndertime(
   }
 
   const withBreak = hasBreak(sched);
+  // A schedule with no break has one arrival and one departure, read from
+  // IN 1 / OUT 2. Punches are bucketed against a break, so a no-break shift's
+  // arrival can sit in a break slot — a 2:29pm arrival for 3pm-11pm lands in
+  // IN 2. Such a punch stands in for an empty, unexcused IN 1 / OUT 2 rather
+  // than leaving the shift a half day short. Same rule as the correction
+  // form's foldBreakSlots.
+  if (!withBreak) slots = foldNoBreakSlots(slots, r);
   const shiftHalfDay =
     !withBreak &&
     ((!slots.time_in_am && !(excuseAm || r.in_am)) ||

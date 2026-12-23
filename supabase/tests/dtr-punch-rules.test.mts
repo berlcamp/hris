@@ -545,3 +545,42 @@ test("an unrecorded day follows the schedule's rest day, not the weekday", () =>
     undertimeMinutes: 0,
   });
 });
+
+test("no-break shift: an arrival bucketed into IN 2 counts as the arrival", () => {
+  const SWING: ScheduleLike = {
+    time_in: "15:00:00",
+    time_out: "23:00:00",
+    break_start: null,
+    break_end: null,
+  };
+  // Oct 13: 2:29pm imported as IN 2, 11:01pm as OUT 2 — on time, no UT.
+  assert.deepEqual(
+    dayLateUndertime("2026-10-13", SWING, {
+      time_in_am: null,
+      time_out_am: null,
+      time_in_pm: "14:29",
+      time_out_pm: "23:01",
+    }, { restDay: false }),
+    { lateMinutes: 0, undertimeMinutes: 0 },
+  );
+  // A late arrival in IN 2 is still late.
+  assert.deepEqual(
+    dayLateUndertime("2026-10-13", SWING, {
+      time_in_am: null,
+      time_out_am: null,
+      time_in_pm: "15:10",
+      time_out_pm: "23:00",
+    }, { restDay: false }),
+    { lateMinutes: 10, undertimeMinutes: 0 },
+  );
+  // A real IN 1 is never replaced by a stray IN 2 punch.
+  assert.deepEqual(
+    dayLateUndertime("2026-10-13", SWING, {
+      time_in_am: "15:05",
+      time_out_am: null,
+      time_in_pm: "14:29",
+      time_out_pm: "23:00",
+    }, { restDay: false }),
+    { lateMinutes: 5, undertimeMinutes: 0 },
+  );
+});
