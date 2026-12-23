@@ -35,8 +35,8 @@ export default async function AttendanceCorrectionsPage() {
   // Requesters are tracking their own filings, so newest-first is right for
   // them and the list is left as returned.
   //
-  // The caller's own drafts go on top for everyone — nobody else can see them,
-  // and they are the work still in the caller's hands.
+  // Drafts go on top for everyone — the caller's own and, for a Department
+  // Admin, every draft in their department: work not yet submitted.
   const LIVE = ["pending", "needs_rebase"];
   const drafts = requests.filter((r) => r.status === "draft");
   const filed = requests.filter((r) => r.status !== "draft");

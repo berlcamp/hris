@@ -75,7 +75,7 @@ export default async function CorrectionDetailPage({
   const detail = await getCorrectionRequest(id).catch(() => null);
   if (!detail) notFound();
   const { request, items, proofs } = detail;
-  // Only its filer can read a draft, and a draft is edited in the form.
+  // A draft is read and edited in the form (filer and own-department admins).
   if (request.status === "draft") {
     redirect(`/attendance-corrections/new?draft=${request.id}`);
   }

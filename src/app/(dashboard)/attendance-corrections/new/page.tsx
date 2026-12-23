@@ -46,8 +46,8 @@ export default async function NewCorrectionRequestPage({
   // down only so the form can say so — the actions re-derive it from the role.
   const proofOptional = canDirectApplyAttendanceCorrection(user.roles);
 
-  // Picking up a saved draft. Only its filer gets one back; anyone else, or a
-  // draft already submitted, lands on the list.
+  // Picking up a saved draft. Its filer and its department's admins get it
+  // back; anyone else, or a draft already submitted, lands on the list.
   let draft: CorrectionFormDraft | null = null;
   let draftKey = "new";
   if (draftId) {

@@ -669,7 +669,7 @@ export function CorrectionRequestForm({
     }
   };
 
-  // Save as draft keeps the form for later and shows it to nobody else; Submit
+  // Save as draft keeps the form for later, visible to the department's admins; Submit
   // sends it to the reviewers' queue (HR Admin / DTR Manager). Nothing reaches
   // the DTR until a reviewer approves it.
   const handleSave = async (mode: "draft" | "submit") => {
@@ -1277,8 +1277,8 @@ export function CorrectionRequestForm({
               </p>
             </div>
             <p className="text-xs text-muted-foreground">
-              <strong>Save as draft</strong> keeps this for later — only you can
-              see it. <strong>Submit for review</strong> sends it to HR / the DTR
+              <strong>Save as draft</strong> keeps this for later — you and your
+              department&apos;s admins can see it. <strong>Submit for review</strong> sends it to HR / the DTR
               Manager; nothing reaches the DTR until they approve it.
             </p>
             <div className="flex flex-wrap items-center justify-end gap-2">

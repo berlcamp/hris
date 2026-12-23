@@ -414,7 +414,7 @@ export async function createProofUploadTicket(
   let requestId: string = crypto.randomUUID();
   let offset = 0;
   if (draftId) {
-    const draft = await loadOwnDraft(supabase, user.id, draftId);
+    const draft = await loadDraft(supabase, user, draftId);
     if ("error" in draft) return draft;
     if (draft.employee_id !== employeeId) {
       return { error: "That draft belongs to another employee." };
@@ -460,20 +460,38 @@ interface DraftRow {
   proof_files: CorrectionProofFile[];
 }
 
-// A draft is its filer's alone: nobody else may read, edit, submit or delete it.
-async function loadOwnDraft(
+type DraftActor = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
+
+/**
+ * A draft belongs to its department: its filer and every Department Admin of
+ * the department it was saved under may read, edit, submit or delete it.
+ * Nobody else sees it — not reviewers, not Department Heads.
+ */
+function canWorkOnDraft(
+  user: DraftActor,
+  draft: { requested_by: string | null; department_id: string | null },
+): boolean {
+  if (draft.requested_by === user.id) return true;
+  return (
+    canRequestAttendanceCorrection(user) &&
+    !!user.departmentId &&
+    draft.department_id === user.departmentId
+  );
+}
+
+async function loadDraft(
   supabase: ReturnType<typeof createAdminClient>,
-  userId: string,
+  user: DraftActor,
   draftId: string,
 ): Promise<DraftRow | CorrectionActionError> {
   if (!UUID_RE.test(draftId)) return { error: "That draft does not exist." };
   const { data } = await supabase
     .schema("hris")
     .from("attendance_correction_requests")
-    .select("id, employee_id, status, requested_by, proof_files")
+    .select("id, employee_id, status, requested_by, department_id, proof_files")
     .eq("id", draftId)
     .maybeSingle();
-  if (!data || data.requested_by !== userId) {
+  if (!data || !canWorkOnDraft(user, data)) {
     return { error: "That draft does not exist." };
   }
   if (data.status !== "draft") {
@@ -486,7 +504,7 @@ async function loadOwnDraft(
   };
 }
 
-/** Saves the form as a draft: nobody else sees it, and it holds no dates. */
+/** Saves the form as a draft: only its department's admins see it, and it holds no dates. */
 export async function saveCorrectionDraft(
   input: CorrectionRequestInput,
   proof: CorrectionProofRef | null,
@@ -571,7 +589,7 @@ async function fileCorrection(
 
   let draft: DraftRow | null = null;
   if (draftId) {
-    const loaded = await loadOwnDraft(supabase, user.id, draftId);
+    const loaded = await loadDraft(supabase, user, draftId);
     if ("error" in loaded) return loaded;
     // The documents live under the employee's folder, so a draft keeps its
     // employee. Start a new request to file for someone else.
@@ -905,7 +923,7 @@ async function fileCorrection(
   return { id: requestId };
 }
 
-/** A draft, for the form to pick up where it was left. Filer only. */
+/** A draft, for the form to pick up where it was left. Filer or own-department admin. */
 export async function getCorrectionDraft(id: string): Promise<
   | {
       request: {
@@ -924,7 +942,7 @@ export async function getCorrectionDraft(id: string): Promise<
   const user = await getCurrentUser();
   if (!user || !canFileAttendanceCorrection(user)) return null;
   const supabase = createAdminClient();
-  const draft = await loadOwnDraft(supabase, user.id, id);
+  const draft = await loadDraft(supabase, user, id);
   if ("error" in draft) return null;
 
   const [{ data: request }, { data: items }] = await Promise.all([
@@ -972,7 +990,7 @@ export async function getCorrectionDraft(id: string): Promise<
   };
 }
 
-/** Throws a draft away, with its documents. Filer only. */
+/** Throws a draft away, with its documents. Filer or own-department admin. */
 export async function deleteCorrectionDraft(
   id: string,
 ): Promise<{ ok: true } | CorrectionActionError> {
@@ -981,7 +999,7 @@ export async function deleteCorrectionDraft(
     return { error: "You are not allowed to file a correction." };
   }
   const supabase = createAdminClient();
-  const draft = await loadOwnDraft(supabase, user.id, id);
+  const draft = await loadDraft(supabase, user, id);
   if ("error" in draft) return draft;
 
   const { error } = await supabase
@@ -1058,8 +1076,14 @@ export async function listCorrectionRequests(): Promise<
     // GenericStringError. Same reason the other selects in this file are long
     // single lines.
     .select("*, employees!attendance_correction_requests_employee_id_fkey(first_name, last_name), departments(code, name)")
-    // A draft is its filer's alone — not the reviewers', not the department's.
-    .or(`status.neq.draft,requested_by.eq.${user.id}`)
+    // A draft is its department's: the filer's own, plus — for a Department
+    // Admin — every draft saved under their department. Reviewers and
+    // Department Heads see only drafts they filed themselves.
+    .or(
+      canRequestAttendanceCorrection(user) && user.departmentId
+        ? `status.neq.draft,requested_by.eq.${user.id},department_id.eq.${user.departmentId}`
+        : `status.neq.draft,requested_by.eq.${user.id}`,
+    )
     .order("requested_at", { ascending: false });
 
   if (canReviewAttendanceCorrection(user.roles)) {
@@ -1142,8 +1166,10 @@ export async function getCorrectionRequest(id: string) {
   // nobody's reach beyond what they themselves submitted.
   const isFiler = !!request.requested_by && request.requested_by === user.id;
   if (!isReviewer && !isOwnDept && !isFiler) throw new Error("Unauthorized");
-  // A draft is its filer's alone until it is submitted.
-  if (request.status === "draft" && !isFiler) throw new Error("Unauthorized");
+  // Until it is submitted, a draft is its filer's and their department admins'.
+  if (request.status === "draft" && !canWorkOnDraft(user, request)) {
+    throw new Error("Unauthorized");
+  }
 
   const { data: items } = await supabase
     .schema("hris")
