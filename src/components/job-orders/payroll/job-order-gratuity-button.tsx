@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calculator, Download, Loader2, Users } from "lucide-react";
+import { Calculator, ChevronDown, Download, Landmark, Loader2, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { getJobOrderGratuityPayroll } from "@/lib/actions/job-order-payroll-actions";
 import { getJobOrderSignatories } from "@/lib/actions/job-order-signatory-actions";
 import {
@@ -51,27 +60,48 @@ function NoteList({
   );
 }
 
-type GratuityDocument = "payroll" | "separate" | "summary";
+type GratuityDocument = "payroll" | "second" | "separate" | "summary";
 
 const FILE_LABEL: Record<GratuityDocument, string> = {
   payroll: "Payroll",
+  second: "Payroll_LandBank_List_2",
   separate: "Payroll_Separate_List",
   summary: "Computation_Summary",
 };
 
 const TOAST_LABEL: Record<GratuityDocument, string> = {
   payroll: "payroll",
+  second: "second LandBank payroll",
   separate: "separate-list payroll",
   summary: "computation summary",
 };
+
+const MENU: { kind: GratuityDocument; label: string; icon: typeof Download; title?: string }[] = [
+  { kind: "payroll", label: "Payroll (with LandBank)", icon: Download },
+  {
+    kind: "second",
+    label: "Payroll (with LandBank) – List 2",
+    icon: Landmark,
+    title: "Quirante, Malinis and Lumapas, printed with the LandBank column",
+  },
+  {
+    kind: "separate",
+    label: "Payroll (Separate List)",
+    icon: Users,
+    title: "Separated Job Orders and the listed exceptions, printed without the LandBank column",
+  },
+  { kind: "summary", label: "Computation Summary", icon: Calculator },
+];
 
 /**
  * Downloads the Gratuity Pay & Wage Premium payroll, or the summary of how its
  * amounts were computed, as a PDF. Nothing is stored: all are computed from
  * the roster on every click. The main payroll prints LandBank account numbers
- * and holds only people still employed ("Present"); those who separated during
- * the year and GRATUITY_SEPARATE_PAYROLL_IDS get a payroll of their own without
- * that column. The summary has a section for each of the two payrolls. Records with missing
+ * and holds only people still employed ("Present"), less
+ * GRATUITY_SECOND_LANDBANK_PAYROLL_IDS, who get a LandBank payroll of their
+ * own; those who separated during the year and GRATUITY_SEPARATE_PAYROLL_IDS
+ * get a payroll without that column. The summary has a section for each
+ * payroll. Records with missing
  * details are listed afterwards: those left off, and those paid on a
  * payroll-derived date.
  */
@@ -92,9 +122,15 @@ export function JobOrderGratuityButton() {
         toast.error(error ?? "Could not compute the gratuity payroll.");
         return;
       }
-      const { main, separate } = splitGratuityPayroll(everyone);
+      const { main, separate, second } = splitGratuityPayroll(everyone);
       const payroll =
-        kind === "payroll" ? main : kind === "separate" ? separate : everyone;
+        kind === "payroll"
+          ? main
+          : kind === "second"
+            ? second
+            : kind === "separate"
+              ? separate
+              : everyone;
 
       if (payroll.rows.length === 0) {
         toast.error("No Job Order employee has gratuity pay or wage premium to compute.");
@@ -111,7 +147,7 @@ export function JobOrderGratuityButton() {
             <JobOrderGratuityPdf
               payroll={payroll}
               signatories={signatories}
-              withAtm={kind === "payroll"}
+              withAtm={kind !== "separate"}
             />,
           ).toBlob();
         } else {
@@ -123,6 +159,7 @@ export function JobOrderGratuityButton() {
               year={everyone.year}
               sections={[
                 { label: "PAYROLL WITH LANDBANK ATM ACCOUNT", payroll: main },
+                { label: "PAYROLL WITH LANDBANK ATM ACCOUNT (LIST 2)", payroll: second },
                 { label: "PAYROLL WITHOUT LANDBANK ATM ACCOUNT", payroll: separate },
               ]}
             />,
@@ -151,41 +188,37 @@ export function JobOrderGratuityButton() {
 
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => handleGenerate("payroll")} disabled={loading !== null}>
-        {loading === "payroll" ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Download className="h-4 w-4" />
-        )}
-        Generate {GRATUITY_YEAR} Gratuity Pay &amp; Wage Premium Payroll
-      </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => handleGenerate("separate")}
-        disabled={loading !== null}
-        title="Separated Job Orders and the listed exceptions, printed without the LandBank column"
-      >
-        {loading === "separate" ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Users className="h-4 w-4" />
-        )}
-        {GRATUITY_YEAR} Payroll (Separate List)
-      </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => handleGenerate("summary")}
-        disabled={loading !== null}
-      >
-        {loading === "summary" ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Calculator className="h-4 w-4" />
-        )}
-        {GRATUITY_YEAR} Computation Summary
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button size="sm" variant="outline" disabled={loading !== null} />}
+        >
+          {loading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Download className="h-4 w-4" />
+          )}
+          {GRATUITY_YEAR} Gratuity Pay &amp; Wage Premium
+          <ChevronDown className="h-4 w-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-64">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{GRATUITY_YEAR} Gratuity Pay &amp; Wage Premium</DropdownMenuLabel>
+            {MENU.slice(0, 3).map(({ kind, label, icon: Icon, title }) => (
+              <DropdownMenuItem key={kind} title={title} onClick={() => handleGenerate(kind)}>
+                <Icon className="h-4 w-4" />
+                {label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          {MENU.slice(3).map(({ kind, label, icon: Icon }) => (
+            <DropdownMenuItem key={kind} onClick={() => handleGenerate(kind)}>
+              <Icon className="h-4 w-4" />
+              {label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>

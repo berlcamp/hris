@@ -188,3 +188,20 @@ test("people who separated during the year go to the separate payroll", () => {
   assert.deepEqual(main.rows.map((r) => r.id), ["a"]);
   assert.deepEqual(separate.rows.map((r) => [r.id, r.present]), [["b", false]]);
 });
+
+test("the second LandBank payroll takes its listed people off the other two", () => {
+  const payroll = buildGratuityPayroll([
+    emp({ id: "a", full_name: "A", landbank_account_number: "0817-0000-01" }),
+    emp({ id: "b", full_name: "B", landbank_account_number: "0817-0000-02" }),
+    emp({ id: "c", full_name: "C" }),
+  ]);
+  const { main, separate, second } = splitGratuityPayroll(
+    payroll,
+    new Set(["c"]),
+    new Set(["b"]),
+  );
+  assert.deepEqual(main.rows.map((r) => r.id), ["a"]);
+  assert.deepEqual(second.rows.map((r) => [r.id, r.landbank_account_number]), [["b", "0817-0000-02"]]);
+  assert.deepEqual(separate.rows.map((r) => r.id), ["c"]);
+  assert.equal(main.totals.net + separate.totals.net + second.totals.net, payroll.totals.net);
+});

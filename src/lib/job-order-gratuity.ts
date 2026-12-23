@@ -62,7 +62,16 @@ export const GRATUITY_SEPARATE_PAYROLL_IDS: ReadonlySet<string> = new Set([
   "f8038faa-947f-4bac-b2ef-d31f757d044f", // Reyes, Rechielyn B.
   "0b65f8d4-e115-4ba6-857f-d387c83d9ebb", // Tacandong, Joy S.
 ]);
-/** Job Orders left off both payrolls and the computation summary. */
+/**
+ * Job Orders HR pays on a LandBank payroll of their own: taken off the main
+ * payroll and printed, still with the LandBank column, on a separate PDF.
+ */
+export const GRATUITY_SECOND_LANDBANK_PAYROLL_IDS: ReadonlySet<string> = new Set([
+  "3ed3b262-dc00-43d3-9e25-fcc95b98550d", // Quirante, Angela Meh O.
+  "0821c584-63e4-4bab-96ae-ab53c9bb12b1", // Malinis, Mc Jul C.
+  "08cbd3b1-8529-4296-a171-5fa6e1f7bb0d", // Lumapas, Mary Ann C.
+]);
+/** Job Orders left off every payroll and the computation summary. */
 export const GRATUITY_EXCLUDED_IDS: ReadonlySet<string> = new Set([
   "fbfa61d3-966d-4902-9408-deb33d562279", // Villacorta, Joville Jethro S.
   "0039c280-bac7-4dba-a390-828b300ecbae", // Montalban, Laurence L.
@@ -345,30 +354,37 @@ export function buildGratuityPayroll(
 }
 
 /**
- * Splits a payroll in two: the separate payroll, printed without the LandBank
- * column, takes the people in `ids` and everyone who separated before the year
+ * Splits a payroll in three. `second` takes the people in `secondIds` and is
+ * printed with the LandBank column; the separate payroll, printed without it,
+ * takes the people in `ids` and everyone else who separated before the year
  * ended (not "Present"); the main payroll takes the rest. Each part has its own
  * totals and its own records to review.
  */
 export function splitGratuityPayroll(
   payroll: GratuityPayroll,
   ids: ReadonlySet<string> = GRATUITY_SEPARATE_PAYROLL_IDS,
-): { main: GratuityPayroll; separate: GratuityPayroll } {
+  secondIds: ReadonlySet<string> = GRATUITY_SECOND_LANDBANK_PAYROLL_IDS,
+): { main: GratuityPayroll; separate: GratuityPayroll; second: GratuityPayroll } {
+  type Part = "main" | "separate" | "second";
   const present = new Map(payroll.rows.map((r) => [r.id, r.present]));
-  // A skipped record has no row, so only the list can place it.
-  const isSeparate = (id: string) => ids.has(id) || present.get(id) === false;
-  const inPart = (id: string, keep: boolean) => isSeparate(id) === keep;
-  const part = (keep: boolean): GratuityPayroll => {
-    const rows = payroll.rows.filter((r) => inPart(r.id, keep));
+  // A skipped record has no row, so only the lists can place it.
+  const partOf = (id: string): Part =>
+    secondIds.has(id)
+      ? "second"
+      : ids.has(id) || present.get(id) === false
+        ? "separate"
+        : "main";
+  const part = (keep: Part): GratuityPayroll => {
+    const rows = payroll.rows.filter((r) => partOf(r.id) === keep);
     return {
       year: payroll.year,
       rows,
-      skipped: payroll.skipped.filter((n) => inPart(n.id, keep)),
-      estimated: payroll.estimated.filter((n) => inPart(n.id, keep)),
+      skipped: payroll.skipped.filter((n) => partOf(n.id) === keep),
+      estimated: payroll.estimated.filter((n) => partOf(n.id) === keep),
       totals: sumGratuity(rows),
     };
   };
-  return { main: part(false), separate: part(true) };
+  return { main: part("main"), separate: part("separate"), second: part("second") };
 }
 
 /** Adds in centavos so a long roster cannot drift off the printed rows. */
