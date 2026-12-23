@@ -27,7 +27,9 @@ import { getJobOrderSignatories } from "@/lib/actions/job-order-signatory-action
 import {
   GRATUITY_YEAR,
   splitGratuityPayroll,
+  sumGratuity,
   type GratuityNote,
+  type GratuityPayroll,
 } from "@/lib/job-order-gratuity";
 
 function NoteList({
@@ -60,13 +62,14 @@ function NoteList({
   );
 }
 
-type GratuityDocument = "payroll" | "second" | "separate" | "summary";
+type GratuityDocument = "payroll" | "second" | "separate" | "summary" | "secondSummary";
 
 const FILE_LABEL: Record<GratuityDocument, string> = {
   payroll: "Payroll",
   second: "Payroll_LandBank_List_2",
   separate: "Payroll_Separate_List",
   summary: "Computation_Summary",
+  secondSummary: "Computation_Summary_LandBank_List_2",
 };
 
 const TOAST_LABEL: Record<GratuityDocument, string> = {
@@ -74,6 +77,7 @@ const TOAST_LABEL: Record<GratuityDocument, string> = {
   second: "second LandBank payroll",
   separate: "separate-list payroll",
   summary: "computation summary",
+  secondSummary: "List 2 computation summary",
 };
 
 const MENU: { kind: GratuityDocument; label: string; icon: typeof Download; title?: string }[] = [
@@ -91,6 +95,7 @@ const MENU: { kind: GratuityDocument; label: string; icon: typeof Download; titl
     title: "Separated Job Orders and the listed exceptions, printed without the LandBank column",
   },
   { kind: "summary", label: "Computation Summary", icon: Calculator },
+  { kind: "secondSummary", label: "Computation Summary – List 2", icon: Calculator },
 ];
 
 /**
@@ -105,6 +110,17 @@ const MENU: { kind: GratuityDocument; label: string; icon: typeof Download; titl
  * details are listed afterwards: those left off, and those paid on a
  * payroll-derived date.
  */
+/** The rows and review notes of two parts, for a document that covers both. */
+function mergeParts(a: GratuityPayroll, b: GratuityPayroll) {
+  const rows = [...a.rows, ...b.rows];
+  return {
+    rows,
+    skipped: [...a.skipped, ...b.skipped],
+    estimated: [...a.estimated, ...b.estimated],
+    totals: sumGratuity(rows),
+  };
+}
+
 export function JobOrderGratuityButton() {
   const [loading, setLoading] = useState<GratuityDocument | null>(null);
   const [skipped, setSkipped] = useState<GratuityNote[]>([]);
@@ -130,7 +146,11 @@ export function JobOrderGratuityButton() {
             ? second
             : kind === "separate"
               ? separate
-              : everyone;
+              : kind === "secondSummary"
+                ? second
+                : // The main summary covers the main and separate payrolls;
+                  // List 2 has a summary of its own.
+                  { ...everyone, ...mergeParts(main, separate) };
 
       if (payroll.rows.length === 0) {
         toast.error("No Job Order employee has gratuity pay or wage premium to compute.");
@@ -139,7 +159,7 @@ export function JobOrderGratuityButton() {
         // page never need it.
         const { pdf } = await import("@react-pdf/renderer");
         let blob: Blob;
-        if (kind !== "summary") {
+        if (kind !== "summary" && kind !== "secondSummary") {
           const { JobOrderGratuityPdf } = await import(
             "@/components/pdf/job-order-gratuity-pdf"
           );
@@ -157,11 +177,14 @@ export function JobOrderGratuityButton() {
           blob = await pdf(
             <JobOrderGratuitySummaryPdf
               year={everyone.year}
-              sections={[
-                { label: "PAYROLL WITH LANDBANK ATM ACCOUNT", payroll: main },
-                { label: "PAYROLL WITH LANDBANK ATM ACCOUNT (LIST 2)", payroll: second },
-                { label: "PAYROLL WITHOUT LANDBANK ATM ACCOUNT", payroll: separate },
-              ]}
+              sections={
+                kind === "secondSummary"
+                  ? [{ label: "PAYROLL WITH LANDBANK ATM ACCOUNT (LIST 2)", payroll: second }]
+                  : [
+                      { label: "PAYROLL WITH LANDBANK ATM ACCOUNT", payroll: main },
+                      { label: "PAYROLL WITHOUT LANDBANK ATM ACCOUNT", payroll: separate },
+                    ]
+              }
             />,
           ).toBlob();
         }
