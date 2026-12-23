@@ -63,8 +63,8 @@ export const GRATUITY_SEPARATE_PAYROLL_IDS: ReadonlySet<string> = new Set([
   "0b65f8d4-e115-4ba6-857f-d387c83d9ebb", // Tacandong, Joy S.
 ]);
 /**
- * Job Orders HR pays on a LandBank payroll of their own: taken off the main
- * payroll and printed, still with the LandBank column, on a separate PDF.
+ * Job Orders HR pays on a payroll of their own (List 2): taken off the main
+ * payroll and printed without the LandBank column, on a separate PDF.
  */
 export const GRATUITY_SECOND_LANDBANK_PAYROLL_IDS: ReadonlySet<string> = new Set([
   "3ed3b262-dc00-43d3-9e25-fcc95b98550d", // Quirante, Angela Meh O.
@@ -354,8 +354,7 @@ export function buildGratuityPayroll(
 }
 
 /**
- * Splits a payroll in three. `second` takes the people in `secondIds` and is
- * printed with the LandBank column; the separate payroll, printed without it,
+ * Splits a payroll in three. `second` (List 2) takes the people in `secondIds`; the separate payroll, printed without it,
  * takes the people in `ids` and everyone else who separated before the year
  * ended (not "Present"); the main payroll takes the rest. Each part has its own
  * totals and its own records to review.

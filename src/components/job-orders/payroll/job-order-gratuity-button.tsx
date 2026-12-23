@@ -66,15 +66,15 @@ type GratuityDocument = "payroll" | "second" | "separate" | "summary" | "secondS
 
 const FILE_LABEL: Record<GratuityDocument, string> = {
   payroll: "Payroll",
-  second: "Payroll_LandBank_List_2",
+  second: "Payroll_List_2",
   separate: "Payroll_Separate_List",
   summary: "Computation_Summary",
-  secondSummary: "Computation_Summary_LandBank_List_2",
+  secondSummary: "Computation_Summary_List_2",
 };
 
 const TOAST_LABEL: Record<GratuityDocument, string> = {
   payroll: "payroll",
-  second: "second LandBank payroll",
+  second: "List 2 payroll",
   separate: "separate-list payroll",
   summary: "computation summary",
   secondSummary: "List 2 computation summary",
@@ -84,9 +84,9 @@ const MENU: { kind: GratuityDocument; label: string; icon: typeof Download; titl
   { kind: "payroll", label: "Payroll (with LandBank)", icon: Download },
   {
     kind: "second",
-    label: "Payroll (with LandBank) – List 2",
+    label: "Payroll – List 2",
     icon: Landmark,
-    title: "Quirante, Malinis and Lumapas, printed with the LandBank column",
+    title: "Quirante, Malinis and Lumapas, printed without the LandBank column",
   },
   {
     kind: "separate",
@@ -103,8 +103,8 @@ const MENU: { kind: GratuityDocument; label: string; icon: typeof Download; titl
  * amounts were computed, as a PDF. Nothing is stored: all are computed from
  * the roster on every click. The main payroll prints LandBank account numbers
  * and holds only people still employed ("Present"), less
- * GRATUITY_SECOND_LANDBANK_PAYROLL_IDS, who get a LandBank payroll of their
- * own; those who separated during the year and GRATUITY_SEPARATE_PAYROLL_IDS
+ * GRATUITY_SECOND_LANDBANK_PAYROLL_IDS, who get a payroll of their own
+ * without that column; those who separated during the year and GRATUITY_SEPARATE_PAYROLL_IDS
  * get a payroll without that column. The summary has a section for each
  * payroll. Records with missing
  * details are listed afterwards: those left off, and those paid on a
@@ -167,7 +167,7 @@ export function JobOrderGratuityButton() {
             <JobOrderGratuityPdf
               payroll={payroll}
               signatories={signatories}
-              withAtm={kind !== "separate"}
+              withAtm={kind === "payroll"}
             />,
           ).toBlob();
         } else {
@@ -179,7 +179,7 @@ export function JobOrderGratuityButton() {
               year={everyone.year}
               sections={
                 kind === "secondSummary"
-                  ? [{ label: "PAYROLL WITH LANDBANK ATM ACCOUNT (LIST 2)", payroll: second }]
+                  ? [{ label: "PAYROLL WITHOUT LANDBANK ATM ACCOUNT (LIST 2)", payroll: second }]
                   : [
                       { label: "PAYROLL WITH LANDBANK ATM ACCOUNT", payroll: main },
                       { label: "PAYROLL WITHOUT LANDBANK ATM ACCOUNT", payroll: separate },
