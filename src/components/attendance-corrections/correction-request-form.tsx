@@ -81,6 +81,7 @@ import {
 } from "@/lib/attendance-corrections";
 import {
   NO_REASON,
+  foldBreakSlots,
   scheduleHoursLabel,
   scheduleOptions,
   setSlotReason,
@@ -204,15 +205,27 @@ function draftFromItem(item: CorrectionItemRow, off: boolean): DayDraft {
 // The grid for freshly loaded days, with a draft's saved days laid over them.
 // The days themselves are always loaded fresh, so the attendance row ids and
 // "before" values are current when the draft is submitted.
+//
+// A fresh day on a no-break schedule has its break-slot punches folded into
+// IN 1 / OUT 2 here, so a stray arrival shows in the grid instead of being
+// hidden and then dropped on save (see foldBreakSlots).
 function gridFor(
   days: CorrectionDraftDay[],
   items: CorrectionItemRow[] = [],
+  schedules: ScheduleRow[] = [],
 ): Record<string, DayDraft> {
   const saved = new Map(items.map((i) => [i.duty_date, i]));
   return Object.fromEntries(
     days.map((d) => {
       const item = saved.get(d.date);
-      return [d.date, item ? draftFromItem(item, d.off) : draftFor(d)];
+      if (item) return [d.date, draftFromItem(item, d.off)];
+      const fresh = draftFor(d);
+      // As scheduleFor resolves it: a row pin first, then the calendar's day.
+      const sched =
+        (d.schedule_id ? schedules.find((s) => s.id === d.schedule_id) : null) ??
+        d.day_schedule ??
+        DEFAULT_SCHEDULE;
+      return [d.date, hasBreak(sched) ? fresh : foldBreakSlots(fresh)];
     }),
   );
 }
@@ -304,7 +317,7 @@ export function CorrectionRequestForm({
     draft?.days ?? null,
   );
   const [drafts, setDrafts] = useState<Record<string, DayDraft>>(() =>
-    draft?.days ? gridFor(draft.days, draft.items) : {},
+    draft?.days ? gridFor(draft.days, draft.items, schedules) : {},
   );
   const [loadingDays, setLoadingDays] = useState(false);
 
@@ -384,18 +397,7 @@ export function CorrectionRequestForm({
   const fitToSchedule = useCallback(
     (date: string, d: DayDraft): DayDraft => {
       const withBreak = hasBreak(scheduleFor(date, d.scheduleId));
-      return settleAbsentPairs(
-        withBreak
-          ? d
-          : {
-              ...d,
-              time_out_am: "",
-              time_in_pm: "",
-              reason_out_am: NO_REASON,
-              reason_in_pm: NO_REASON,
-            },
-        withBreak,
-      );
+      return settleAbsentPairs(withBreak ? d : foldBreakSlots(d), withBreak);
     },
     [scheduleFor],
   );
@@ -434,7 +436,7 @@ export function CorrectionRequestForm({
     try {
       const result = await getCorrectionDraftDays(employeeId, dateFrom, dateTo);
       setDays(result);
-      setDrafts(gridFor(result, draft?.items));
+      setDrafts(gridFor(result, draft?.items, schedules));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not load those days.");
     }
@@ -1101,6 +1103,10 @@ export function CorrectionRequestForm({
                                       .join(" / ")}
                                   </div>
                                   <div>
+                                    {/* The attendance record as it stands
+                                        today — not this request's result,
+                                        which is the "after" line below. */}
+                                    now:{" "}
                                     {day.is_absent
                                       ? "absent"
                                       : `late ${day.late_minutes}m · UT ${day.undertime_minutes}m`}
@@ -1114,7 +1120,7 @@ export function CorrectionRequestForm({
                                   being written, so a projection of it is noise. */}
                               {d.include && (
                                 <div className="mt-1 font-medium text-foreground">
-                                  → {previewFor(day.date, d)}
+                                  → after: {previewFor(day.date, d)}
                                 </div>
                               )}
                             </td>

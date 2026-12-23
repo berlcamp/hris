@@ -11,6 +11,7 @@ import {
   scheduleOptions,
   setSlotReason,
   settleAbsentPairs,
+  foldBreakSlots,
 } from "../../src/lib/correction-draft.ts";
 import { buildCorrectionRecord } from "../../src/lib/attendance-corrections.ts";
 import { dayReasonFor } from "../../src/lib/attendance-record.ts";
@@ -193,4 +194,26 @@ test("the same hours with and without a break stay distinct and tagged", () => {
     "8:00 AM – 5:00 PM · no break",
     "9:00 AM – 5:00 PM",
   ]);
+});
+
+test("a no-break day keeps an arrival the importer put in a break slot", () => {
+  const blank = {
+    time_in_am: "", time_out_am: "", time_in_pm: "", time_out_pm: "",
+    reason_in_am: NO_REASON, reason_out_am: NO_REASON,
+    reason_in_pm: NO_REASON, reason_out_pm: NO_REASON,
+  };
+  // 3pm-11pm: arrival imported as IN 2.
+  const folded = foldBreakSlots({ ...blank, time_in_pm: "14:29", time_out_pm: "23:01" });
+  assert.equal(folded.time_in_am, "14:29");
+  assert.equal(folded.time_in_pm, "");
+  assert.equal(folded.time_out_pm, "23:01");
+  // A departure stuck in OUT 1 moves to OUT 2.
+  const out = foldBreakSlots({ ...blank, time_in_am: "06:57", time_out_am: "15:03" });
+  assert.deepEqual([out.time_in_am, out.time_out_am, out.time_out_pm], ["06:57", "", "15:03"]);
+  // A filled IN 1 is never overwritten; the leftover break punch is dropped.
+  const kept = foldBreakSlots({ ...blank, time_in_am: "14:20", time_in_pm: "14:29", time_out_pm: "23:00" });
+  assert.deepEqual([kept.time_in_am, kept.time_in_pm, kept.time_out_pm], ["14:20", "", "23:00"]);
+  // A reason in IN 1 is kept too.
+  const reasoned = foldBreakSlots({ ...blank, reason_in_am: "ob", time_in_pm: "14:29" });
+  assert.deepEqual([reasoned.time_in_am, reasoned.reason_in_am], ["", "ob"]);
 });

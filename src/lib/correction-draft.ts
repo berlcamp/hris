@@ -88,6 +88,30 @@ export function settleAbsentPairs<T extends SlotDraft>(
   return next;
 }
 
+// Fits a day to a schedule with no break window, which has one arrival and one
+// departure (the grid's IN 1 and OUT 2). The importer buckets punches against
+// a break, so a no-break shift's arrival can sit in a break slot — a 2:29pm
+// arrival lands in IN 2. Those punches move to IN 1 / OUT 2 when those are
+// empty, rather than being dropped with the break slots; whatever is left over
+// is cleared, as the grid has no input for it.
+export function foldBreakSlots<T extends SlotDraft>(draft: T): T {
+  const empty = (slot: SlotName) =>
+    draft[timeKey(slot)] === "" && draft[reasonKey(slot)] === NO_REASON;
+  const stray = [draft.time_out_am, draft.time_in_pm].filter((t) => t !== "");
+  const next: T = { ...draft };
+  if (empty("in_am") && stray.length > 0) {
+    next.time_in_am = stray.shift()!;
+  }
+  if (empty("out_pm") && stray.length > 0) {
+    next.time_out_pm = stray.pop()!;
+  }
+  next.time_out_am = "";
+  next.time_in_pm = "";
+  next.reason_out_am = NO_REASON;
+  next.reason_in_pm = NO_REASON;
+  return next;
+}
+
 export function scheduleHoursLabel(s: { time_in: string; time_out: string }): string {
   return `${to12h(s.time_in)} – ${to12h(s.time_out)}`;
 }
