@@ -529,17 +529,39 @@ export function CorrectionRequestForm({
       excusePm: day?.excuse_pm,
     });
     if (record.is_absent) return restDay ? "rest day" : "absent";
-    const parts: string[] = [];
-    if (record.late_minutes > 0) parts.push(`late ${record.late_minutes}m`);
-    if (record.undertime_minutes > 0)
-      parts.push(`UT ${record.undertime_minutes}m`);
+    // Same wording as the "now" line above it, zeros included, so the two
+    // read side by side and every edit visibly moves a number.
+    const parts = [
+      `late ${record.late_minutes}m`,
+      `UT ${record.undertime_minutes}m`,
+    ];
     // A punch that rolled onto the next calendar day is the one thing about a
     // night shift that is invisible in the HH:MM the user typed.
     const out = record.time_out_pm;
     if (out && out.slice(0, 10) !== date) {
       parts.push(`out ${formatManilaShortDate(out.slice(0, 10))}`);
     }
-    return parts.length > 0 ? parts.join(" · ") : "on time";
+    return parts.join(" · ");
+  };
+
+  // The four slots as they stand in the grid, in the "now" line's layout: a
+  // time, a reason's label, or a dash. Read straight from the draft, so it
+  // follows every keystroke.
+  const afterSlotsFor = (date: string, d: DayDraft) => {
+    const noBreak = !hasBreak(scheduleFor(date, d.scheduleId));
+    const slot = (time: string, reason: string, isBreak: boolean) => {
+      if (isBreak && noBreak) return "—";
+      if (reason !== NO_REASON) {
+        return NO_TIME_REASON_LABELS[reason as CorrectionReason] ?? reason;
+      }
+      return time || "—";
+    };
+    return [
+      slot(d.time_in_am, d.reason_in_am, false),
+      slot(d.time_out_am, d.reason_out_am, true),
+      slot(d.time_in_pm, d.reason_in_pm, true),
+      slot(d.time_out_pm, d.reason_out_pm, false),
+    ].join(" / ");
   };
 
   // A midnight-crossing pin pulls the next morning's punches back onto the
@@ -1120,7 +1142,8 @@ export function CorrectionRequestForm({
                                   being written, so a projection of it is noise. */}
                               {d.include && (
                                 <div className="mt-1 font-medium text-foreground">
-                                  → after: {previewFor(day.date, d)}
+                                  <div>→ {afterSlotsFor(day.date, d)}</div>
+                                  <div>after: {previewFor(day.date, d)}</div>
                                 </div>
                               )}
                             </td>
