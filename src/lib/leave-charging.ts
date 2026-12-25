@@ -5,6 +5,10 @@
 // VL balance (the `hris.leave_credit_balances` view counts it — migration 107)
 // and the FL row only tracks how many forced-leave days are left this year.
 //
+// The reverse is not a charge: approved ordinary VL (not monetization) counts
+// toward the 5 forced-leave days, so the view also lowers the FL row by it, down
+// to zero (migration 122). VL itself is charged only once.
+//
 // Keep this map and the view's `lct.code = 'VL' AND lat.code = 'FL'` clause in
 // step.
 
@@ -68,6 +72,6 @@ export function insufficientCreditsError(
   if (!requiresFullCredits(code) || daysApplied <= capacity) return null;
   const label = name || code;
   const charged = chargedToCode(code);
-  const via = charged ? ` (capped by the ${charged} balance)` : "";
+  const via = charged ? ` (approved ${charged} counts toward it, and it is capped by the ${charged} balance)` : "";
   return `Insufficient ${label} credits: ${parseFloat(capacity.toFixed(3))} day(s) available${via}, ${daysApplied} requested.`;
 }

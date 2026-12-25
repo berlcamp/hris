@@ -129,7 +129,8 @@ test("approved leaves of next year lower the projection, FL lowering VL too", as
 
   const p = await projected();
   assert.deepEqual(p.VL, { total: 10, used: 3, balance: 7 });
-  assert.deepEqual(p.FL, { total: maxCredits.FL, used: 2, balance: maxCredits.FL - 2 });
+  // 2 FL + 1 approved VL (migration 122); the pending VL does not count.
+  assert.deepEqual(p.FL, { total: maxCredits.FL, used: 3, balance: maxCredits.FL - 3 });
 });
 
 test("sync does nothing before the year is provisioned", async () => {

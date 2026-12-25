@@ -1,5 +1,6 @@
 // Stack test for migration 107: approved Forced Leave lowers the VL balance
-// (CSC), and Wellness Leave exists with a 5-day 2026 seed.
+// (CSC), and Wellness Leave exists with a 5-day 2026 seed. Also migration 122:
+// approved ordinary VL counts toward the forced-leave days.
 //
 // Requires Node >= 22 and a running stack:
 //   colima start && npm run db:start && npm run db:reset && npm run test:db
@@ -47,6 +48,13 @@ async function balance(code: string) {
   };
 }
 
+async function balanceIn(code: string, year: number): Promise<number> {
+  const { data, error } = await admin.from("leave_credit_balances").select("balance")
+    .eq("employee_id", EMP).eq("leave_type_id", typeId[code]).eq("year", year).single();
+  assert.equal(error, null);
+  return Number(data!.balance);
+}
+
 async function fileLeave(code: string, date: string, days: number, status: string) {
   const { error } = await admin.from("leave_applications").insert({
     employee_id: EMP,
@@ -84,13 +92,52 @@ test("approved Forced Leave lowers both the FL row and the VL balance", async ()
   assert.deepEqual(await balance("SL"), { total: 10, used: 0, balance: 10 });
 });
 
-test("VL counts its own leaves plus FL; pending and cancelled count nowhere", async () => {
+test("VL counts its own leaves plus FL, FL counts VL; pending and cancelled count nowhere", async () => {
   await fileLeave("VL", `${YEAR}-04-06`, 2, "approved");
   await fileLeave("FL", `${YEAR}-05-04`, 1, "pending");
   await fileLeave("FL", `${YEAR}-06-01`, 1, "cancelled");
 
   assert.deepEqual(await balance("VL"), { total: 20, used: 5, balance: 15 });
-  assert.deepEqual(await balance("FL"), { total: 5, used: 3, balance: 2 });
+  // 3 FL + 2 VL: the 5 forced-leave days are complete.
+  assert.deepEqual(await balance("FL"), { total: 5, used: 5, balance: 0 });
+});
+
+test("VL beyond the forced-leave days never pushes FL below zero", async () => {
+  await fileLeave("VL", `${YEAR}-04-07`, 4, "approved");
+  assert.deepEqual(await balance("VL"), { total: 20, used: 9, balance: 11 });
+  assert.deepEqual(await balance("FL"), { total: 5, used: 5, balance: 0 });
+});
+
+test("VL counts partly toward FL, pending VL and monetization do not", async () => {
+  const y = YEAR + 4;
+  const clear = async () => {
+    await admin.from("leave_applications").delete().eq("employee_id", EMP)
+      .gte("start_date", `${y}-01-01`).lte("start_date", `${y}-12-31`);
+    await admin.from("leave_credits").delete().eq("employee_id", EMP).eq("year", y);
+  };
+  await clear();
+  try {
+    const { error } = await admin.from("leave_credits").insert([
+      { employee_id: EMP, leave_type_id: typeId.VL, year: y, total_credits: 40 },
+      { employee_id: EMP, leave_type_id: typeId.FL, year: y, total_credits: 5 },
+    ]);
+    assert.equal(error, null);
+    const { error: monErr } = await admin.from("leave_applications").insert({
+      employee_id: EMP, leave_type_id: typeId.VL, start_date: `${y}-02-01`, end_date: `${y}-02-01`,
+      days_applied: 10, days_with_pay: 10, leave_dates: [], status: "approved",
+      monetization_type: "regular",
+    });
+    assert.equal(monErr, null);
+    await fileLeave("VL", `${y}-03-01`, 2, "pending");
+    assert.equal(await balanceIn("FL", y), 5);
+    assert.equal(await balanceIn("VL", y), 30);
+
+    await fileLeave("VL", `${y}-03-02`, 1.5, "approved");
+    assert.equal(await balanceIn("FL", y), 3.5);
+    assert.equal(await balanceIn("VL", y), 28.5);
+  } finally {
+    await clear();
+  }
 });
 
 test("Wellness Leave exists: 5 days a year, not cumulative, not convertible", async () => {
